@@ -4261,22 +4261,35 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
         p_check.partner_tg_id = u.tg_id
         s.commit()
         ds_id = ds.id
-        p1_name = u_check.username
-        p2_name = p_check.username
-        p1_id = u_check.tg_id
-        p2_id = p_check.tg_id
-
-    link2 = f"<a href='tg://user?id={p2_id}'>{p2_name}</a>"
-    link1 = f"<a href='tg://user?id={p1_id}'>{p1_name}</a>"
+        
+        p1_level = calculate_level(u_check.experience)
+        p2_level = calculate_level(p_check.experience)
+        
+        card_text = (
+            f"🎉 <b>Нашли напарника!</b>\n\n"
+            f"🎭 <b>{p_check.username}</b>\n"
+            f"<b>{p_check.class_name}</b> · Уровень {p2_level}\n"
+            f"🌟 Требование: {p_check.mayak}\n\n"
+            f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
+            f"Начинаем рейд…"
+        )
+        
+        card_text_for_partner = (
+            f"🎉 <b>Нашли напарника!</b>\n\n"
+            f"🎭 <b>{u_check.username}</b>\n"
+            f"<b>{u_check.class_name}</b> · Уровень {p1_level}\n"
+            f"🌟 Требование: {u_check.mayak}\n\n"
+            f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
+            f"Начинаем рейд…"
+        )
 
     try:
-        await update_search_msg(chat_id, msg_id, f"🎉 Нашли напарника: {link2}!\nТема: {DUNGEONS[theme_key]['name']}\n\nНачинаем рейд…", None)
-        await bot.send_message(partner.tg_id, f"🎉 Тебя выбрал(-а) {link1}!\nТема: {DUNGEONS[theme_key]['name']}\n\nНачинаем рейд…")
+        await update_search_msg(chat_id, msg_id, card_text, None)
+        await bot.send_message(partner.tg_id, card_text_for_partner)
     except Exception:
         pass
 
     await send_dungeon_question(ds_id)
-async def send_dungeon_question(ds_id: int):
     with SessionLocal() as s:
         ds = s.get(DungeonSession, ds_id)
         if not ds or ds.status != "active":
@@ -4438,23 +4451,25 @@ async def advance_phase(ds_id: int, s=None):
 
 # ========== ОБМЕН СООБЩЕНИЯМИ ==========
 @dp.message(F.text, ~F.text.startswith("/"))
-async def catch_exchange(msg: Message, state: FSMContext):
+async def exchange_msg(msg: Message, state: FSMContext):
     current = await state.get_state()
-    if current is not None: return
+    
+    # Если человек в процессе чего-то другого - не мешаем
+    if current is not None and current != Exchange.msg:
+        return
+
+    text = (msg.text or "").strip()[:100]
     
     with SessionLocal() as s:
         ds = s.query(DungeonSession).filter(
             ((DungeonSession.player1_tg_id == msg.from_user.id) | (DungeonSession.player2_tg_id == msg.from_user.id)) &
             (DungeonSession.status == "active") &
-            (DungeonSession.msg_stage < 3)
+            (DungeonSession.msg_stage == 1)
         ).first()
         
-    if ds:
-        await state.set_state(Exchange.msg)
-        await exchange_msg(msg, state)
-@dp.message(Exchange.msg)
-async def exchange_msg(msg: Message, state: FSMContext):
-    text = (msg.text or "").strip()[:100]
+        if not ds:
+            return # Если это не обмен сообщениями, бот пойдет искать другие обработчики
+
     if len(text) < 3 or text.isdigit():
         await msg.answer("❌ Пожалуйста, напиши что-нибудь осмысленное (минимум 3 символа), а не просто цифры.")
         return
@@ -4465,10 +4480,6 @@ async def exchange_msg(msg: Message, state: FSMContext):
             (DungeonSession.status == "active")
         ).first()
         
-        if not ds:
-            await state.clear()
-            return
-            
         is_p1 = ds.player1_tg_id == msg.from_user.id
         if is_p1: ds.player1_msg = text
         else: ds.player2_msg = text
@@ -4482,10 +4493,15 @@ async def exchange_msg(msg: Message, state: FSMContext):
         p2_msg = ds.player2_msg
         ds_id = ds.id
 
-    await state.clear() 
-    
-    # Если ОБА написали сообщения - отправляем их друг другу и идем дальше
     if p1_msg and p2_msg:
+        with SessionLocal() as s:
+            ds = s.get(DungeonSession, ds_id)
+            if ds: 
+                ds.msg_stage = 2
+                s.commit()
+                
+        await state.clear()
+        
         try: await bot.send_message(p1_id, f"💬 Сообщение от напарника:\n\n{p2_msg}")
         except Exception: pass
         try: await bot.send_message(p2_id, f"💬 Сообщение от напарника:\n\n{p1_msg}")
@@ -4493,9 +4509,8 @@ async def exchange_msg(msg: Message, state: FSMContext):
         
         await send_dungeon_question(ds_id)
     else:
-        # Если написал только один - просто ждем
+        await state.set_state(Exchange.msg)
         await msg.answer("✅ Отправлено! Ждём ответ напарника.")
-
 # ========== ФИНАЛ ==========
 async def finish_dungeon(ds_id: int):
     with SessionLocal() as s:
