@@ -3130,7 +3130,6 @@ def kb_question(options: list):
         # В callback_data передаем ОРИГИНАЛЬНЫЙ индекс i
         rows.append([InlineKeyboardButton(text=opt["text"][:60], callback_data=f"q_{i}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
-    )
     
 def kb_admin():
     return InlineKeyboardMarkup(inline_keyboard=[
