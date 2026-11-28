@@ -3317,19 +3317,20 @@ async def cb_profile(cb: CallbackQuery):
         await cb.message.edit_text("Сначала /start")
         return
     
-    clean_class_name = u.class_name.split(" ")[-1]
+    clean_class_name = u.class_name.split(" ", 1)[-1]
     gender_str = u.gender if u.gender else "male"
     img_key = f"{clean_class_name}_{gender_str}"
     
+    # ОТЛАДКА: Пишем в логи, какой ключ мы ищем
+    logging.info(f"ПРОФИЛЬ: Ищем ключ картинки: '{img_key}'. Класс в базе: '{u.class_name}'")
+    
     text = render_profile(u)
     
-    # Безопасное удаление старого сообщения
     try:
         await cb.message.delete()
     except Exception:
         pass
         
-    # Пытаемся отправить фото
     if img_key in CLASS_IMAGES:
         try:
             await bot.send_photo(
@@ -3342,7 +3343,6 @@ async def cb_profile(cb: CallbackQuery):
         except Exception as e:
             logging.error(f"Ошибка фото в профиле: {e}")
             
-    # Если фото нет или произошла ошибка — шлем просто текст
     await bot.send_message(cb.from_user.id, text, reply_markup=kb_profile())
 
 @dp.callback_query(F.data == "menu_back")
@@ -4409,16 +4409,17 @@ async def advance_phase(ds_id: int, s=None):
             u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
             u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
             
-            flags1 = "|".join([x for x in u1.red_flags.split("|") if x]) if u1.red_flags else "—"
-            flags2 = "|".join([x for x in u2.red_flags.split("|") if x]) if u2.red_flags else "—"
-            
-            text1 = f"🌙 <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n👤 <b>Твой напарник:</b>\n🌟 Требование к напарнику: {u2.mayak}\n🚩 Рэд флаги: {flags2}"
-            text2 = f"🌙 <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n👤 <b>Твой напарник:</b>\n🌟 Требование к напарнику: {u1.mayak}\n🚩 Рэд флаги: {flags1}"
-            
-            try: await bot.send_message(ds.player1_tg_id, text1)
-            except Exception: pass
-            try: await bot.send_message(ds.player2_tg_id, text2)
-            except Exception: pass
+            if u1 and u2:
+                flags1 = ", ".join([x for x in u1.red_flags.split("|") if x]) if u1.red_flags else "—"
+                flags2 = ", ".join([x for x in u2.red_flags.split("|") if x]) if u2.red_flags else "—"
+                
+                text1 = f"🌙 <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n👤 <b>Твой напарник:</b>\n🌟 Требование к напарнику: {u2.mayak}\n🚩 Рэд флаги: {flags2}"
+                text2 = f"🌙 <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n👤 <b>Твой напарник:</b>\n🌟 Требование к напарнику: {u1.mayak}\n🚩 Рэд флаги: {flags1}"
+                
+                try: await bot.send_message(ds.player1_tg_id, text1)
+                except Exception: pass
+                try: await bot.send_message(ds.player2_tg_id, text2)
+                except Exception: pass
         # ------------------------------------------
 
         ds.current_phase += 1
@@ -4428,7 +4429,7 @@ async def advance_phase(ds_id: int, s=None):
         if ds.current_phase > 3:
             ds.status = "finished"
             s.commit()
-            await finish_dungeon(ds_id, s)
+            await finish_dungeon(ds_id)
             return
         s.commit()
     finally:
@@ -4496,42 +4497,36 @@ async def exchange_msg(msg: Message, state: FSMContext):
         await msg.answer("✅ Отправлено! Ждём ответ напарника.")
 
 # ========== ФИНАЛ ==========
-async def finish_dungeon(ds_id: int, s):
-    ds = s.get(DungeonSession, ds_id)
-    total = ds.phase1_matches + ds.phase2_matches + ds.phase3_matches
-    ratio = total / 11
-    
-    if ratio >= 0.75: verdict, desc, reward = "💖 Идеальный резонанс", "Вы совпали почти во всём.", 100
-    elif ratio >= 0.5: verdict, desc, reward = "✨ Хорошая совместимость", "Вам есть о чём поговорить.", 70
-    elif ratio >= 0.25: verdict, desc, reward = "🤔 Есть над чем подумать", "Совпадений немного, но они есть.", 40
-    else: verdict, desc, reward = "💔 Слабый резонанс", "Вы слишком разные.", 20
-    
-    u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
-    u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
-    
-    for u in (u1, u2):
-        if u:
-            u.experience += reward
-            u.full_dungeons += 1
-            u.status = "idle"
-            u.partner_tg_id = None
-    s.commit()
-    
-    # Умная генерация ссылок: если есть tg_username, даем https, иначе tg://
-    def get_link(u):
-        if u.tg_username:
-            return f"<a href='https://t.me/{u.tg_username}'>{u.username}</a>"
-        return f"<a href='tg://user?id={u.tg_id}'>{u.username}</a>"
+async def finish_dungeon(ds_id: int):
+    with SessionLocal() as s:
+        ds = s.get(DungeonSession, ds_id)
+        total = ds.phase1_matches + ds.phase2_matches + ds.phase3_matches
+        ratio = total / 11
         
-    link1 = get_link(u1)
-    link2 = get_link(u2)
-    
+        if ratio >= 0.75: verdict, desc, reward = "💖 Идеальный резонанс", "Вы совпали почти во всём.", 100
+        elif ratio >= 0.5: verdict, desc, reward = "✨ Хорошая совместимость", "Вам есть о чём поговорить.", 70
+        elif ratio >= 0.25: verdict, desc, reward = "🤔 Есть над чем подумать", "Совпадений немного, но они есть.", 40
+        else: verdict, desc, reward = "💔 Слабый резонанс", "Вы слишком разные.", 20
+        
+        u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
+        u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
+        
+        for u in (u1, u2):
+            if u:
+                u.experience += reward
+                u.full_dungeons += 1
+                u.status = "idle"
+                u.partner_tg_id = None
+        s.commit()
+        
+        p1_id = u1.tg_id
+        p2_id = u2.tg_id
+
     text = f"🏁 <b>Финал рейда</b>\n\n{verdict}\n{desc}\n\nСовпадений: {total}/11\n✨ +{reward} опыта"
     
-    try: await bot.send_message(ds.player1_tg_id, text + f"\n\n💬 Связаться с напарником: {link2}", reply_markup=kb_after_dungeon())
+    try: await bot.send_message(p1_id, text, reply_markup=kb_after_dungeon())
     except Exception: pass
-    
-    try: await bot.send_message(ds.player2_tg_id, text + f"\n\n💬 Связаться с напарником: {link1}", reply_markup=kb_after_dungeon())
+    try: await bot.send_message(p2_id, text, reply_markup=kb_after_dungeon())
     except Exception: pass
 
 # ========== ТАЙМАУТ ==========
