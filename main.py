@@ -2875,13 +2875,15 @@ def get_hybrid_class(scores):
     items = sorted(scores.items(), key=lambda x: -x[1])
     top_score = items[0][1]
     top_classes = [c for c, sc in items if sc == top_score]
+    
     if len(top_classes) >= 2:
         c1, c2 = top_classes[0], top_classes[1]
         pair = tuple(sorted([c1, c2]))
         if pair in HYBRIDS:
             _name, desc = HYBRIDS[pair]
-            return (f"⚔️ {c1}-{c2}", desc)
+            return (_name, desc) 
         return (f"⚔️ {c1}-{c2}", f"Ты — смесь {c1} и {c2}. Редкое сочетание.")
+        
     top1 = items[0][0]
     top2 = items[1][0]
     pair = tuple(sorted([top1, top2]))
@@ -3118,15 +3120,16 @@ def kb_red_flags(chosen: set):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 def kb_question(options: list):
+    # Перемешиваем индексы вариантов ответа
+    indices = list(range(len(options)))
+    random.shuffle(indices)
+    
     rows = []
-    for i, opt in enumerate(options):
+    for i in indices:
+        opt = options[i]
+        # В callback_data передаем ОРИГИНАЛЬНЫЙ индекс i
         rows.append([InlineKeyboardButton(text=opt["text"][:60], callback_data=f"q_{i}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
-
-def kb_after_dungeon():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎭 Профиль", callback_data="menu_profile")],
-        [InlineKeyboardButton(text="🏠 В меню", callback_data="menu_back")],
     ])
     
 def kb_admin():
@@ -3212,7 +3215,7 @@ async def cmd_start(msg: Message, state: FSMContext):
         
         # Если всё заполнено - показываем профиль
         text = render_profile(u)
-        clean_class_name = u.class_name.split(" ")[-1]
+        clean_class_name = u.class_name.split(" ", 1)[-1]
         gender_str = u.gender if u.gender else "male"
         img_key = f"{clean_class_name}_{gender_str}"
         
@@ -3348,7 +3351,7 @@ async def cb_back(cb: CallbackQuery):
     await cb.answer()
     u = get_user(cb.from_user.id)
     
-    clean_class_name = u.class_name.split(" ")[-1]
+    clean_class_name = u.class_name.split(" ", 1)[-1]
     gender_str = u.gender if u.gender else "male"
     img_key = f"{clean_class_name}_{gender_str}"
     
@@ -4452,10 +4455,8 @@ async def catch_exchange(msg: Message, state: FSMContext):
 @dp.message(Exchange.msg)
 async def exchange_msg(msg: Message, state: FSMContext):
     text = (msg.text or "").strip()[:100]
-    
-    # ЗАЩИТА ОТ ХАКА: сообщение должно быть не короче 3 символов и не состоять только из цифр
     if len(text) < 3 or text.isdigit():
-        await msg.answer("❌ Пожалуйста, напиши что-нибудь осмысленное (минимум 3 символа), а не просто цифры или смайлы.")
+        await msg.answer("❌ Пожалуйста, напиши что-нибудь осмысленное (минимум 3 символа), а не просто цифры.")
         return
 
     with SessionLocal() as s:
@@ -4472,18 +4473,27 @@ async def exchange_msg(msg: Message, state: FSMContext):
         if is_p1: ds.player1_msg = text
         else: ds.player2_msg = text
         
-        ds.msg_stage += 1
         ds.last_activity = datetime.datetime.utcnow()
         s.commit()
-        other = ds.player2_tg_id if is_p1 else ds.player1_tg_id
         
+        p1_id = ds.player1_tg_id
+        p2_id = ds.player2_tg_id
+        p1_msg = ds.player1_msg
+        p2_msg = ds.player2_msg
+        ds_id = ds.id
+
     await state.clear() 
     
-    if ds.msg_stage >= 3:
-        try: await bot.send_message(other, f"💬 Сообщение от напарника:\n\n{text}")
+    # Если ОБА написали сообщения - отправляем их друг другу и идем дальше
+    if p1_msg and p2_msg:
+        try: await bot.send_message(p1_id, f"💬 Сообщение от напарника:\n\n{p2_msg}")
         except Exception: pass
-        await send_dungeon_question(ds.id)
+        try: await bot.send_message(p2_id, f"💬 Сообщение от напарника:\n\n{p1_msg}")
+        except Exception: pass
+        
+        await send_dungeon_question(ds_id)
     else:
+        # Если написал только один - просто ждем
         await msg.answer("✅ Отправлено! Ждём ответ напарника.")
 
 # ========== ФИНАЛ ==========
