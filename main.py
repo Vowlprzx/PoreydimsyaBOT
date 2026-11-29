@@ -254,6 +254,10 @@ logging.basicConfig(level=logging.INFO)
 # ========== БОТ ==========
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
 dp = Dispatcher()
+sent_questions = set()
+
+match_lock = asyncio.Lock()
+answer_lock = asyncio.Lock()
 
 # ========== ПОДЗЕМЕЛЬЯ ==========
 DUNGEONS = {}
@@ -4231,112 +4235,77 @@ async def find_partner(tg_id: int, mode: str, with_tags: bool):
             return c
     return None
 async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
-    with SessionLocal() as s:
-        p_check = s.query(User).filter_by(tg_id=partner.tg_id).first()
-        u_check = s.query(User).filter_by(tg_id=u.tg_id).first()
+    async with match_lock:
+        with SessionLocal() as s:
+            p_check = s.query(User).filter_by(tg_id=partner.tg_id).first()
+            u_check = s.query(User).filter_by(tg_id=u.tg_id).first()
 
-        if not p_check or p_check.status not in ["idle", "searching"]:
-            if u_check and u_check.status == "searching":
-                u_check.status = "idle"
-                s.commit()
-                await update_search_msg(chat_id, msg_id, "Напарник только что нашел другого. Попробуй еще раз.", kb_main())
-            return
+            if not p_check or p_check.status not in ["idle", "searching"]:
+                return
+            if not u_check or u_check.status != "searching":
+                return
 
-        if not u_check or u_check.status != "searching":
-            try: await bot.delete_message(chat_id, msg_id)
-            except: pass
-            return
-
-        theme_key = random.choice(list(DUNGEONS.keys()))
-        ds = DungeonSession(
-            player1_tg_id=u.tg_id,
-            player2_tg_id=partner.tg_id,
-            theme_key=theme_key,
-            status="active",
-        )
-        s.add(ds)
-        u_check.status = "dungeon"
-        p_check.status = "dungeon"
-        u_check.partner_tg_id = partner.tg_id
-        p_check.partner_tg_id = u.tg_id
-        s.commit()
-        ds_id = ds.id
-        
-        p1_level = calculate_level(u_check.experience)
-        p2_level = calculate_level(p_check.experience)
-        
-        card_text = (
-            f"🎉 <b>Нашли напарника!</b>\n\n"
-            f"🎭 <b>{p_check.username}</b>\n"
-            f"<b>{p_check.class_name}</b> · Уровень {p2_level}\n"
-            f"🌟 Требование: {p_check.mayak}\n\n"
-            f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
-            f"Начинаем рейд…"
-        )
-        
-        card_text_for_partner = (
-            f"🎉 <b>Нашли напарника!</b>\n\n"
-            f"🎭 <b>{u_check.username}</b>\n"
-            f"<b>{u_check.class_name}</b> · Уровень {p1_level}\n"
-            f"🌟 Требование: {u_check.mayak}\n\n"
-            f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
-            f"Начинаем рейд…"
-        )
-
-    try:
-        await update_search_msg(chat_id, msg_id, card_text, None)
-        await bot.send_message(partner.tg_id, card_text_for_partner)
-    except Exception:
-        pass
-
-    await send_dungeon_question(ds_id)
-    with SessionLocal() as s:
-        ds = s.get(DungeonSession, ds_id)
-        if not ds or ds.status != "active":
-            return
-        theme = DUNGEONS[ds.theme_key]
-        phase = theme["phases"][ds.current_phase - 1]
-        if ds.current_question == 0:
-            intro = f"{phase['name']}\n\n{phase['intro']}"
-            for tg in (ds.player1_tg_id, ds.player2_tg_id):
-                try: await bot.send_message(tg, intro)
-                except Exception: pass
-        
-        q_list = phase["questions"]
-        if ds.current_question >= len(q_list):
-            await advance_phase(ds_id)
-            return
+            theme_key = random.choice(list(DUNGEONS.keys()))
+            ds = DungeonSession(
+                player1_tg_id=u.tg_id,
+                player2_tg_id=partner.tg_id,
+                theme_key=theme_key,
+                status="active",
+            )
+            s.add(ds)
+            u_check.status = "dungeon"
+            p_check.status = "dungeon"
+            u_check.partner_tg_id = partner.tg_id
+            p_check.partner_tg_id = u.tg_id
+            s.commit()
+            ds_id = ds.id
             
-        q = q_list[ds.current_question]
-        ds.player1_answer = None
-        ds.player2_answer = None
-        ds.player1_ready = False
-        ds.player2_ready = False
-        ds.last_activity = datetime.datetime.utcnow()
-        s.commit()
-        
-        for tg in (ds.player1_tg_id, ds.player2_tg_id):
-            try:
-                await bot.send_message(tg, q["text"], reply_markup=kb_question(q["options"]))
-            except Exception:
-                pass
-async def send_dungeon_question(ds_id: int):
+            p1_level = calculate_level(u_check.experience)
+            p2_level = calculate_level(p_check.experience)
+            
+            card_text = (
+                f"🎉 <b>Нашли напарника!</b>\n\n"
+                f"🎭 <b>{p_check.username}</b>\n"
+                f"<b>{p_check.class_name}</b> · Уровень {p2_level}\n"
+                f"🌟 Требование: {p_check.mayak}\n\n"
+                f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
+                f"Начинаем рейд…"
+            )
+            
+            card_text_for_partner = (
+                f"🎉 <b>Нашли напарника!</b>\n\n"
+                f"🎭 <b>{u_check.username}</b>\n"
+                f"<b>{u_check.class_name}</b> · Уровень {p1_level}\n"
+                f"🌟 Требование: {u_check.mayak}\n\n"
+                f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
+                f"Начинаем рейд…"
+            )
+
+        try:
+            await update_search_msg(chat_id, msg_id, card_text, None)
+            await bot.send_message(partner.tg_id, card_text_for_partner)
+        except Exception:
+            pass
+
+        await send_dungeon_question(ds_id)
     try:
         with SessionLocal() as s:
             ds = s.get(DungeonSession, ds_id)
-            if not ds or ds.status != "active":
-                return
-                
+            if not ds or ds.status != "active": return
+            
+            # ЗАЩИТА ОТ ДУБЛЕЙ
+            key = f"{ds_id}_{ds.current_phase}_{ds.current_question}"
+            if key in sent_questions: return
+            sent_questions.add(key)
+            
             theme = DUNGEONS[ds.theme_key]
             phase = theme["phases"][ds.current_phase - 1]
             
             if ds.current_question == 0:
                 intro = f"{phase['name']}\n\n{phase['intro']}"
                 for tg in (ds.player1_tg_id, ds.player2_tg_id):
-                    try: 
-                        await bot.send_message(tg, intro)
-                    except Exception as e: 
-                        logging.error(f"Ошибка отправки интро: {e}")
+                    try: await bot.send_message(tg, intro)
+                    except Exception: pass
             
             q_list = phase["questions"]
             if ds.current_question >= len(q_list):
@@ -4359,42 +4328,44 @@ async def send_dungeon_question(ds_id: int):
     except Exception as e:
         logging.error(f"КРИТИЧЕСКАЯ ОШИБКА в send_dungeon_question: {e}", exc_info=True)
 @dp.callback_query(F.data.startswith("q_"))
+
 async def cb_answer(cb: CallbackQuery):
     await cb.answer()
     i = int(cb.data.split("_")[1])
-    with SessionLocal() as s:
-        ds = s.query(DungeonSession).filter(
-            ((DungeonSession.player1_tg_id == cb.from_user.id) | (DungeonSession.player2_tg_id == cb.from_user.id)) &
-            (DungeonSession.status == "active")
-        ).first()
-        if not ds: return
-        
-        is_p1 = ds.player1_tg_id == cb.from_user.id
-        if is_p1 and ds.player1_ready: return
-        if (not is_p1) and ds.player2_ready: return
-        
-        theme = DUNGEONS[ds.theme_key]
-        phase = theme["phases"][ds.current_phase - 1]
-        q = phase["questions"][ds.current_question]
-        chosen_text = q["options"][i]["text"]
-        
-        if is_p1:
-            ds.player1_answer = i
-            ds.player1_ready = True
-        else:
-            ds.player2_answer = i
-            ds.player2_ready = True
-        ds.last_activity = datetime.datetime.utcnow()
-        s.commit()
-        
-        # Убираем кнопки и пишем "Ждем"
-        try:
-            await cb.message.edit_text(f"✅ Твой выбор: <b>{chosen_text}</b>\n\n⏳ Ждём выбора напарника...", reply_markup=None)
-        except Exception:
-            pass
+    
+    async with answer_lock:
+        with SessionLocal() as s:
+            ds = s.query(DungeonSession).filter(
+                ((DungeonSession.player1_tg_id == cb.from_user.id) | (DungeonSession.player2_tg_id == cb.from_user.id)) &
+                (DungeonSession.status == "active")
+            ).first()
+            if not ds: return
             
-        if ds.player1_ready and ds.player2_ready:
-            await resolve_question(ds.id, s)
+            is_p1 = ds.player1_tg_id == cb.from_user.id
+            if is_p1 and ds.player1_ready: return
+            if (not is_p1) and ds.player2_ready: return
+            
+            theme = DUNGEONS[ds.theme_key]
+            phase = theme["phases"][ds.current_phase - 1]
+            q = phase["questions"][ds.current_question]
+            chosen_text = q["options"][i]["text"]
+            
+            if is_p1:
+                ds.player1_answer = i
+                ds.player1_ready = True
+            else:
+                ds.player2_answer = i
+                ds.player2_ready = True
+            ds.last_activity = datetime.datetime.utcnow()
+            s.commit()
+            
+            try:
+                await cb.message.edit_text(f"✅ Твой выбор: <b>{chosen_text}</b>\n\n⏳ Ждём выбора напарника...", reply_markup=None)
+            except Exception:
+                pass
+                
+            if ds.player1_ready and ds.player2_ready:
+                await resolve_question(ds.id, s)
             
 async def resolve_question(ds_id: int, s):
     ds = s.get(DungeonSession, ds_id)
