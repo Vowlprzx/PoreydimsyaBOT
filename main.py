@@ -4287,7 +4287,7 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
         except Exception:
             pass
 
-        await send_dungeon_question(ds_id)
+        async def send_dungeon_question(ds_id: int):
     try:
         with SessionLocal() as s:
             ds = s.get(DungeonSession, ds_id)
@@ -4327,6 +4327,61 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
                     logging.error(f"Ошибка отправки вопроса: {e}")
     except Exception as e:
         logging.error(f"КРИТИЧЕСКАЯ ОШИБКА в send_dungeon_question: {e}", exc_info=True)
+
+async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
+    async with match_lock:
+        with SessionLocal() as s:
+            p_check = s.query(User).filter_by(tg_id=partner.tg_id).first()
+            u_check = s.query(User).filter_by(tg_id=u.tg_id).first()
+
+            if not p_check or p_check.status not in ["idle", "searching"]:
+                return
+            if not u_check or u_check.status != "searching":
+                return
+
+            theme_key = random.choice(list(DUNGEONS.keys()))
+            ds = DungeonSession(
+                player1_tg_id=u.tg_id,
+                player2_tg_id=partner.tg_id,
+                theme_key=theme_key,
+                status="active",
+            )
+            s.add(ds)
+            u_check.status = "dungeon"
+            p_check.status = "dungeon"
+            u_check.partner_tg_id = partner.tg_id
+            p_check.partner_tg_id = u.tg_id
+            s.commit()
+            ds_id = ds.id
+            
+            p1_level = calculate_level(u_check.experience)
+            p2_level = calculate_level(p_check.experience)
+            
+            card_text = (
+                f"🎉 <b>Нашли напарника!</b>\n\n"
+                f"🎭 <b>{p_check.username}</b>\n"
+                f"<b>{p_check.class_name}</b> · Уровень {p2_level}\n"
+                f"🌟 Требование: {p_check.mayak}\n\n"
+                f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
+                f"Начинаем рейд…"
+            )
+            
+            card_text_for_partner = (
+                f"🎉 <b>Нашли напарника!</b>\n\n"
+                f"🎭 <b>{u_check.username}</b>\n"
+                f"<b>{u_check.class_name}</b> · Уровень {p1_level}\n"
+                f"🌟 Требование: {u_check.mayak}\n\n"
+                f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
+                f"Начинаем рейд…"
+            )
+
+        try:
+            await update_search_msg(chat_id, msg_id, card_text, None)
+            await bot.send_message(partner.tg_id, card_text_for_partner)
+        except Exception:
+            pass
+
+        await send_dungeon_question(ds_id)
 @dp.callback_query(F.data.startswith("q_"))
 
 async def cb_answer(cb: CallbackQuery):
