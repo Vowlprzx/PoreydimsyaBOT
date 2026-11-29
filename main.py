@@ -4320,7 +4320,44 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
                 await bot.send_message(tg, q["text"], reply_markup=kb_question(q["options"]))
             except Exception:
                 pass
-
+async def send_dungeon_question(ds_id: int):
+    try:
+        with SessionLocal() as s:
+            ds = s.get(DungeonSession, ds_id)
+            if not ds or ds.status != "active":
+                return
+                
+            theme = DUNGEONS[ds.theme_key]
+            phase = theme["phases"][ds.current_phase - 1]
+            
+            if ds.current_question == 0:
+                intro = f"{phase['name']}\n\n{phase['intro']}"
+                for tg in (ds.player1_tg_id, ds.player2_tg_id):
+                    try: 
+                        await bot.send_message(tg, intro)
+                    except Exception as e: 
+                        logging.error(f"Ошибка отправки интро: {e}")
+            
+            q_list = phase["questions"]
+            if ds.current_question >= len(q_list):
+                await advance_phase(ds_id)
+                return
+                
+            q = q_list[ds.current_question]
+            ds.player1_answer = None
+            ds.player2_answer = None
+            ds.player1_ready = False
+            ds.player2_ready = False
+            ds.last_activity = datetime.datetime.utcnow()
+            s.commit()
+            
+            for tg in (ds.player1_tg_id, ds.player2_tg_id):
+                try:
+                    await bot.send_message(tg, q["text"], reply_markup=kb_question(q["options"]))
+                except Exception as e:
+                    logging.error(f"Ошибка отправки вопроса: {e}")
+    except Exception as e:
+        logging.error(f"КРИТИЧЕСКАЯ ОШИБКА в send_dungeon_question: {e}", exc_info=True)
 @dp.callback_query(F.data.startswith("q_"))
 async def cb_answer(cb: CallbackQuery):
     await cb.answer()
@@ -4450,29 +4487,7 @@ async def advance_phase(ds_id: int, s=None):
     await send_dungeon_question(ds_id)
 
 # ========== ОБМЕН СООБЩЕНИЯМИ ==========
-@dp.message(F.text, ~F.text.startswith("/"))
-async def exchange_msg(msg: Message, state: FSMContext):
-    current = await state.get_state()
-    
-    # Если человек в процессе чего-то другого - не мешаем
-    if current is not None and current != Exchange.msg:
-        return
 
-    text = (msg.text or "").strip()[:100]
-    
-    with SessionLocal() as s:
-        ds = s.query(DungeonSession).filter(
-            ((DungeonSession.player1_tg_id == msg.from_user.id) | (DungeonSession.player2_tg_id == msg.from_user.id)) &
-            (DungeonSession.status == "active") &
-            (DungeonSession.msg_stage == 1)
-        ).first()
-        
-        if not ds:
-            return # Если это не обмен сообщениями, бот пойдет искать другие обработчики
-
-    if len(text) < 3 or text.isdigit():
-        await msg.answer("❌ Пожалуйста, напиши что-нибудь осмысленное (минимум 3 символа), а не просто цифры.")
-        return
 
     with SessionLocal() as s:
         ds = s.query(DungeonSession).filter(
@@ -4635,10 +4650,56 @@ async def do_broadcast(msg: Message, state: FSMContext):
 # ========== ЛОВУШКА ДЛЯ ЛЮБЫХ СООБЩЕНИЙ ==========
 @dp.message(F.text | F.photo)
 async def catch_all_messages(msg: Message, state: FSMContext):
+    # 1. ПРОВЕРЯЕМ, НЕ ИДЕТ ЛИ ОБМЕН СООБЩЕНИЯМИ
+    with SessionLocal() as s:
+        ds = s.query(DungeonSession).filter(
+            ((DungeonSession.player1_tg_id == msg.from_user.id) | (DungeonSession.player2_tg_id == msg.from_user.id)) &
+            (DungeonSession.status == "active") &
+            (DungeonSession.msg_stage == 1)
+        ).first()
+
+        if ds:
+            text = (msg.text or "").strip()[:100]
+            if len(text) < 3 or text.isdigit():
+                await msg.answer("❌ Пожалуйста, напиши что-нибудь осмысленное (минимум 3 символа).")
+                return
+
+            is_p1 = ds.player1_tg_id == msg.from_user.id
+            if is_p1: ds.player1_msg = text
+            else: ds.player2_msg = text
+
+            ds.last_activity = datetime.datetime.utcnow()
+            s.commit()
+
+            p1_id = ds.player1_tg_id
+            p2_id = ds.player2_tg_id
+            p1_msg = ds.player1_msg
+            p2_msg = ds.player2_msg
+            ds_id = ds.id
+
+            # Если оба написали - перекидываем в 3-ю фазу
+            if p1_msg and p2_msg:
+                with SessionLocal() as s2:
+                    ds2 = s2.get(DungeonSession, ds_id)
+                    if ds2:
+                        ds2.msg_stage = 2
+                        s2.commit()
+
+                try: await bot.send_message(p1_id, f"💬 Сообщение от напарника:\n\n{p2_msg}")
+                except Exception: pass
+                try: await bot.send_message(p2_id, f"💬 Сообщение от напарника:\n\n{p1_msg}")
+                except Exception: pass
+
+                await send_dungeon_question(ds_id)
+            else:
+                await msg.answer("✅ Отправлено! Ждём ответ напарника.")
+            return # Сообщение обработано как часть рейда
+
+    # 2. ЕСЛИ ЭТО НЕ РЕЙД, РАБОТАЕТ ЛОВУШКА
     current_state = await state.get_state()
     if current_state is not None:
-        return # Если человек в процессе регистрации или рейда - не мешаем
-        
+        return # Если человек в процессе регистрации - не мешаем
+
     u = get_user(msg.from_user.id)
     if u and u.consent_given:
         if is_user_ready_full(u):
@@ -4647,15 +4708,6 @@ async def catch_all_messages(msg: Message, state: FSMContext):
             await msg.answer("Давай сначала закончим анкету. Нажми /start")
     else:
         await msg.answer("Нажми /start, чтобы начать.")
-        
-        # ========== ЗАЩИТА ОТ ТЕКСТА В МЕНЮ ==========
-@dp.message(Reg.tags, F.text)
-async def catch_tags_text(msg: Message):
-    await msg.answer("👆 Пожалуйста, выбери тег с помощью кнопок выше и нажми «➡️ Дальше».")
-
-@dp.message(Reg.red_flags, F.text)
-async def catch_rf_text(msg: Message):
-    await msg.answer("👆 Пожалуйста, выбери Рэд-флаги с помощью кнопок и нажми «✅ Готово».")
     
     
 # ========== ВЕБ-СЕРВЕР И ЗАПУСК ==========
