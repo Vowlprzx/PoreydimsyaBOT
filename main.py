@@ -254,7 +254,7 @@ logging.basicConfig(level=logging.INFO)
 # ========== БОТ ==========
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
 dp = Dispatcher()
-sent_questions = set()
+sent_questions = set() 
 
 match_lock = asyncio.Lock()
 answer_lock = asyncio.Lock()
