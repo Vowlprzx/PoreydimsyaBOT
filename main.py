@@ -4018,50 +4018,78 @@ async def find_partner(tg_id: int, mode: str, with_tags: bool):
             return c
     return None
 async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
-    with SessionLocal() as s:
-        p_check = s.query(User).filter_by(tg_id=partner.tg_id).first()
-        u_check = s.query(User).filter_by(tg_id=u.tg_id).first()
+    async with match_lock:
+        with SessionLocal() as s:
+            p_check = s.query(User).filter_by(tg_id=partner.tg_id).first()
+            u_check = s.query(User).filter_by(tg_id=u.tg_id).first()
 
-        if not p_check or p_check.status not in ["idle", "searching"]:
-            if u_check and u_check.status == "searching":
-                u_check.status = "idle"
-                s.commit()
-                await update_search_msg(chat_id, msg_id, "Напарник только что нашел другого. Попробуй еще раз.", kb_main())
-            return
+            if not p_check or p_check.status not in ["idle", "searching"]:
+                return
+            if not u_check or u_check.status != "searching":
+                return
 
-        if not u_check or u_check.status != "searching":
-            try: await bot.delete_message(chat_id, msg_id)
-            except: pass
-            return
+            theme_key = random.choice(list(DUNGEONS.keys()))
+            ds = DungeonSession(
+                player1_tg_id=u.tg_id,
+                player2_tg_id=partner.tg_id,
+                theme_key=theme_key,
+                status="active",
+            )
+            s.add(ds)
+            u_check.status = "dungeon"
+            p_check.status = "dungeon"
+            u_check.partner_tg_id = partner.tg_id
+            p_check.partner_tg_id = u.tg_id
+            s.commit()
+            ds_id = ds.id
+            
+            p1_level = calculate_level(u_check.experience)
+            p2_level = calculate_level(p_check.experience)
+            
+            # Формируем тексты
+            card_text = (
+                f"🎉 <b>Нашли напарника!</b>\n\n"
+                f"🎭 <b>{p_check.username}</b>\n"
+                f"<b>{p_check.class_name}</b> · Уровень {p2_level}\n"
+                f"🌟 Требование: {p_check.mayak}\n\n"
+                f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
+                f"Начинаем рейд…"
+            )
+            
+            card_text_for_partner = (
+                f"🎉 <b>Нашли напарника!</b>\n\n"
+                f"🎭 <b>{u_check.username}</b>\n"
+                f"<b>{u_check.class_name}</b> · Уровень {p1_level}\n"
+                f"🌟 Требование: {u_check.mayak}\n\n"
+                f"Тема: {DUNGEONS[theme_key]['name']}\n\n"
+                f"Начинаем рейд…"
+            )
 
-        theme_key = random.choice(list(DUNGEONS.keys()))
-        ds = DungeonSession(
-            player1_tg_id=u.tg_id,
-            player2_tg_id=partner.tg_id,
-            theme_key=theme_key,
-            status="active",
-        )
-        s.add(ds)
-        u_check.status = "dungeon"
-        p_check.status = "dungeon"
-        u_check.partner_tg_id = partner.tg_id
-        p_check.partner_tg_id = u.tg_id
-        s.commit()
-        ds_id = ds.id
-        p1_name = u_check.username
-        p2_name = p_check.username
-        p1_id = u_check.tg_id
-        p2_id = p_check.tg_id
+            # Определяем картинки для обоих
+            p_clean = p_check.class_name.split(" ", 1)[-1]
+            p_gender = p_check.gender if p_check.gender else "male"
+            p_img_key = f"{p_clean}_{p_gender}"
+            
+            u_clean = u_check.class_name.split(" ", 1)[-1]
+            u_gender = u_check.gender if u_check.gender else "male"
+            u_img_key = f"{u_clean}_{u_gender}"
 
-    link2 = f"<a href='tg://user?id={p2_id}'>{p2_name}</a>"
-    link1 = f"<a href='tg://user?id={p1_id}'>{p1_name}</a>"
+        # Отправляем сообщения с картинками (если они есть)
+        try:
+            if u_img_key in CLASS_IMAGES:
+                await bot.send_photo(partner.tg_id, photo=CLASS_IMAGES[u_img_key], caption=card_text_for_partner)
+            else:
+                await bot.send_message(partner.tg_id, card_text_for_partner)
+        except Exception: pass
+        
+        try:
+            if p_img_key in CLASS_IMAGES:
+                await bot.send_photo(chat_id, photo=CLASS_IMAGES[p_img_key], caption=card_text)
+            else:
+                await bot.send_message(chat_id, card_text)
+        except Exception: pass
 
-    try:
-        await update_search_msg(chat_id, msg_id, f"🎉 Нашли напарника: {link2}!\nТема: {DUNGEONS[theme_key]['name']}\n\nНачинаем рейд…", None)
-        await bot.send_message(partner.tg_id, f"🎉 Тебя выбрал(-а) {link1}!\nТема: {DUNGEONS[theme_key]['name']}\n\nНачинаем рейд…")
-    except Exception:
-        pass
-
+        await send_dungeon_question(ds_id)
    # ========== ДАНЖ ==========
 async def send_dungeon_question(ds_id: int):
     with SessionLocal() as s:
