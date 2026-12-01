@@ -4287,7 +4287,7 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
         except Exception:
             pass
 
-     async def send_dungeon_question(ds_id: int):
+async def send_dungeon_question(ds_id: int):
     with SessionLocal() as s:
         ds = s.get(DungeonSession, ds_id)
         if not ds or ds.status != "active":
