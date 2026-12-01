@@ -4189,25 +4189,7 @@ async def advance_phase(ds_id: int, s=None):
     own = s is None
     if own: s = SessionLocal()
     try:
-        ds = s.query(DungeonSession).get(ds_id)
-        
-        # --- ПОКАЗ АНКЕТЫ ПОСЛЕ 1 ФАЗЫ ---
-        if ds.current_phase == 1:
-            u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
-            u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
-            
-            flags1 = "|".join([x for x in u1.red_flags.split("|") if x]) if u1.red_flags else "—"
-            flags2 = "|".join([x for x in u2.red_flags.split("|") if x]) if u2.red_flags else "—"
-            
-            text1 = f"🌙 <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n👤 <b>Твой напарник:</b>\n🌟 Требование к напарнику: {u2.mayak}\n🚩 Рэд флаги: {flags2}"
-            text2 = f"🌙 <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n👤 <b>Твой напарник:</b>\n🌟 Требование к напарнику: {u1.mayak}\n🚩 Рэд флаги: {flags1}"
-            
-            try: await bot.send_message(ds.player1_tg_id, text1)
-            except Exception: pass
-            try: await bot.send_message(ds.player2_tg_id, text2)
-            except Exception: pass
-        # ------------------------------------------
-
+        ds = s.get(DungeonSession, ds_id)
         ds.current_phase += 1
         ds.current_question = 0
         ds.last_activity = datetime.datetime.utcnow()
@@ -4215,7 +4197,7 @@ async def advance_phase(ds_id: int, s=None):
         if ds.current_phase > 3:
             ds.status = "finished"
             s.commit()
-            await finish_dungeon(ds_id, s)
+            await finish_dungeon(ds_id) # <--- ТУТ ИСПРАВЛЕНО (убран 's')
             return
         s.commit()
     finally:
