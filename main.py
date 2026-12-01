@@ -4062,14 +4062,21 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
     except Exception:
         pass
 
-    await send_dungeon_question(ds_id)
+   # ========== ДАНЖ ==========
 async def send_dungeon_question(ds_id: int):
     with SessionLocal() as s:
-        ds = s.query(DungeonSession).get(ds_id)
+        ds = s.get(DungeonSession, ds_id)
         if not ds or ds.status != "active":
             return
+        
+        key = f"{ds_id}_{ds.current_phase}_{ds.current_question}"
+        if key in sent_questions:
+            return
+        sent_questions.add(key)
+        
         theme = DUNGEONS[ds.theme_key]
         phase = theme["phases"][ds.current_phase - 1]
+        
         if ds.current_question == 0:
             intro = f"{phase['name']}\n\n{phase['intro']}"
             for tg in (ds.player1_tg_id, ds.player2_tg_id):
@@ -4092,49 +4099,49 @@ async def send_dungeon_question(ds_id: int):
         for tg in (ds.player1_tg_id, ds.player2_tg_id):
             try:
                 await bot.send_message(tg, q["text"], reply_markup=kb_question(q["options"]))
-            except Exception:
-                pass
+            except Exception as e:
+                logging.error(f"Ошибка отправки вопроса: {e}")
 
 @dp.callback_query(F.data.startswith("q_"))
 async def cb_answer(cb: CallbackQuery):
     await cb.answer()
     i = int(cb.data.split("_")[1])
-    with SessionLocal() as s:
-        ds = s.query(DungeonSession).filter(
-            ((DungeonSession.player1_tg_id == cb.from_user.id) | (DungeonSession.player2_tg_id == cb.from_user.id)) &
-            (DungeonSession.status == "active")
-        ).first()
-        if not ds: return
-        
-        is_p1 = ds.player1_tg_id == cb.from_user.id
-        if is_p1 and ds.player1_ready: return
-        if (not is_p1) and ds.player2_ready: return
-        
-        theme = DUNGEONS[ds.theme_key]
-        phase = theme["phases"][ds.current_phase - 1]
-        q = phase["questions"][ds.current_question]
-        chosen_text = q["options"][i]["text"]
-        
-        if is_p1:
-            ds.player1_answer = i
-            ds.player1_ready = True
-        else:
-            ds.player2_answer = i
-            ds.player2_ready = True
-        ds.last_activity = datetime.datetime.utcnow()
-        s.commit()
-        
-        # Убираем кнопки и пишем "Ждем"
-        try:
-            await cb.message.edit_text(f"✅ Твой выбор: <b>{chosen_text}</b>\n\n⏳ Ждём выбора напарника...", reply_markup=None)
-        except Exception:
-            pass
+    
+    async with answer_lock:
+        with SessionLocal() as s:
+            ds = s.query(DungeonSession).filter(
+                ((DungeonSession.player1_tg_id == cb.from_user.id) | (DungeonSession.player2_tg_id == cb.from_user.id)) &
+                (DungeonSession.status == "active")
+            ).first()
+            if not ds: return
             
-        if ds.player1_ready and ds.player2_ready:
-            await resolve_question(ds.id, s)
+            is_p1 = ds.player1_tg_id == cb.from_user.id
+            if is_p1 and ds.player1_ready: return
+            if (not is_p1) and ds.player2_ready: return
             
+            theme = DUNGEONS[ds.theme_key]
+            phase = theme["phases"][ds.current_phase - 1]
+            q = phase["questions"][ds.current_question]
+            chosen_text = q["options"][i]["text"]
+            
+            if is_p1:
+                ds.player1_answer = i
+                ds.player1_ready = True
+            else:
+                ds.player2_answer = i
+                ds.player2_ready = True
+            ds.last_activity = datetime.datetime.utcnow()
+            s.commit()
+            
+            try:
+                await cb.message.edit_text(f"✅ Твой выбор: <b>{chosen_text}</b>\n\n⏳ Ждём выбора напарника...", reply_markup=None)
+            except Exception: pass
+                
+            if ds.player1_ready and ds.player2_ready:
+                await resolve_question(ds.id, s)
+
 async def resolve_question(ds_id: int, s):
-    ds = s.query(DungeonSession).get(ds_id)
+    ds = s.get(DungeonSession, ds_id)
     theme = DUNGEONS[ds.theme_key]
     phase = theme["phases"][ds.current_phase - 1]
     q = phase["questions"][ds.current_question]
@@ -4197,123 +4204,50 @@ async def advance_phase(ds_id: int, s=None):
         if ds.current_phase > 3:
             ds.status = "finished"
             s.commit()
-            await finish_dungeon(ds_id) # <--- ТУТ ИСПРАВЛЕНО (убран 's')
+            await finish_dungeon(ds_id)
             return
         s.commit()
     finally:
         if own: s.close()
     await send_dungeon_question(ds_id)
 
-# ========== ОБМЕН СООБЩЕНИЯМИ ==========
-@dp.message(F.text, ~F.text.startswith("/"))
-async def catch_exchange(msg: Message, state: FSMContext):
-    current = await state.get_state()
-    if current is not None: return
-    
+async def finish_dungeon(ds_id: int):
     with SessionLocal() as s:
-        ds = s.query(DungeonSession).filter(
-            ((DungeonSession.player1_tg_id == msg.from_user.id) | (DungeonSession.player2_tg_id == msg.from_user.id)) &
-            (DungeonSession.status == "active") &
-            (DungeonSession.msg_stage < 3)
-        ).first()
+        ds = s.get(DungeonSession, ds_id)
+        if not ds: return
         
-    if ds:
-        await state.set_state(Exchange.msg)
-        await exchange_msg(msg, state)
-@dp.message(Exchange.msg)
-async def exchange_msg(msg: Message, state: FSMContext):
-    text = (msg.text or "").strip()[:100]
-    if not text:
-        await msg.answer("Напиши текст до 100 символов.")
-        return
+        total = ds.phase1_matches + ds.phase2_matches + ds.phase3_matches
+        ratio = total / 11
         
-    with SessionLocal() as s:
-        ds = s.query(DungeonSession).filter(
-            ((DungeonSession.player1_tg_id == msg.from_user.id) | (DungeonSession.player2_tg_id == msg.from_user.id)) &
-            (DungeonSession.status == "active")
-        ).first()
+        if ratio >= 0.75: verdict, desc, reward = "💖 Идеальный резонанс", "Вы совпали почти во всём.", 100
+        elif ratio >= 0.5: verdict, desc, reward = "✨ Хорошая совместимость", "Вам есть о чём поговорить.", 70
+        elif ratio >= 0.25: verdict, desc, reward = "🤔 Есть над чем подумать", "Совпадений немного, но они есть.", 40
+        else: verdict, desc, reward = "💔 Слабый резонанс", "Вы слишком разные.", 20
         
-        if not ds:
-            await state.clear()
-            return
+        u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
+        u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
+        
+        if u1:
+            u1.experience += reward
+            u1.full_dungeons += 1
+            u1.status = "idle"
+            u1.partner_tg_id = None
+        if u2:
+            u2.experience += reward
+            u2.full_dungeons += 1
+            u2.status = "idle"
+            u2.partner_tg_id = None
             
-        is_p1 = ds.player1_tg_id == msg.from_user.id
-        if is_p1:
-            ds.player1_msg = text
-        else:
-            ds.player2_msg = text
         s.commit()
-        
         p1_id = ds.player1_tg_id
         p2_id = ds.player2_tg_id
-        p1_msg = ds.player1_msg
-        p2_msg = ds.player2_msg
-        ds_id = ds.id
 
-    # Сразу очищаем состояние, чтобы не было зависаний
-    await state.clear() 
+    text = f"🏁 <b>Финал рейда</b>\n\n{verdict}\n{desc}\n\nСовпадений: {total}/11\n✨ +{reward} опыта"
     
-    if p1_msg and p2_msg:
-        # ОБА НАПИСАЛИ - ОТПРАВЛЯЕМ ДРУГ ДРУГУ И ИДЕМ ДАЛЬШЕ
-        try:
-            await bot.send_message(p1_id, f"💬 Сообщение от напарника:\n\n<b>{p2_msg}</b>")
-            await bot.send_message(p2_id, f"💬 Сообщение от напарника:\n\n<b>{p1_msg}</b>")
-        except Exception:
-            pass
-        await send_dungeon_question(ds_id)
-    else:
-        # НАПИСАЛ ТОЛЬКО ОДИН
-        await msg.answer("✅ Отправлено! Ждём ответ напарника.")
-
-# ========== ФИНАЛ ==========
-async def finish_dungeon(ds_id: int):
-    try:
-        with SessionLocal() as s:
-            ds = s.get(DungeonSession, ds_id)
-            if not ds:
-                return
-            
-            total = ds.phase1_matches + ds.phase2_matches + ds.phase3_matches
-            ratio = total / 11
-            
-            if ratio >= 0.75: 
-                verdict, desc, reward = "💖 Идеальный резонанс", "Вы совпали почти во всём.", 100
-            elif ratio >= 0.5: 
-                verdict, desc, reward = "✨ Хорошая совместимость", "Вам есть о чём поговорить.", 70
-            elif ratio >= 0.25: 
-                verdict, desc, reward = "🤔 Есть над чем подумать", "Совпадений немного, но они есть.", 40
-            else: 
-                verdict, desc, reward = "💔 Слабый резонанс", "Вы слишком разные.", 20
-            
-            u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
-            u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
-            
-            if u1:
-                u1.experience += reward
-                u1.full_dungeons += 1
-                u1.status = "idle"
-                u1.partner_tg_id = None
-            if u2:
-                u2.experience += reward
-                u2.full_dungeons += 1
-                u2.status = "idle"
-                u2.partner_tg_id = None
-                
-            s.commit()
-            
-            p1_id = ds.player1_tg_id
-            p2_id = ds.player2_tg_id
-
-        text = f"🏁 <b>Финал рейда</b>\n\n{verdict}\n{desc}\n\nСовпадений: {total}/11\n✨ +{reward} опыта"
-        
-        try: await bot.send_message(p1_id, text, reply_markup=kb_after_dungeon())
-        except Exception as e: logging.error(f"Ошибка отправки финала p1: {e}")
-        
-        try: await bot.send_message(p2_id, text, reply_markup=kb_after_dungeon())
-        except Exception as e: logging.error(f"Ошибка отправки финала p2: {e}")
-            
-    except Exception as e:
-        logging.error(f"КРИТИЧЕСКАЯ ОШИБКА В FINISH_DUNGEON: {e}", exc_info=True)
+    try: await bot.send_message(p1_id, text, reply_markup=kb_after_dungeon())
+    except Exception: pass
+    try: await bot.send_message(p2_id, text, reply_markup=kb_after_dungeon())
+    except Exception: pass
 # ========== ТАЙМАУТ ==========
 async def timeout_worker():
     while True:
