@@ -4287,46 +4287,46 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
         except Exception:
             pass
 
-        async def send_dungeon_question(ds_id: int):
-    try:
-        with SessionLocal() as s:
-            ds = s.get(DungeonSession, ds_id)
-            if not ds or ds.status != "active": return
-            
-            # ЗАЩИТА ОТ ДУБЛЕЙ
-            key = f"{ds_id}_{ds.current_phase}_{ds.current_question}"
-            if key in sent_questions: return
-            sent_questions.add(key)
-            
-            theme = DUNGEONS[ds.theme_key]
-            phase = theme["phases"][ds.current_phase - 1]
-            
-            if ds.current_question == 0:
-                intro = f"{phase['name']}\n\n{phase['intro']}"
-                for tg in (ds.player1_tg_id, ds.player2_tg_id):
-                    try: await bot.send_message(tg, intro)
-                    except Exception: pass
-            
-            q_list = phase["questions"]
-            if ds.current_question >= len(q_list):
-                await advance_phase(ds_id)
-                return
-                
-            q = q_list[ds.current_question]
-            ds.player1_answer = None
-            ds.player2_answer = None
-            ds.player1_ready = False
-            ds.player2_ready = False
-            ds.last_activity = datetime.datetime.utcnow()
-            s.commit()
-            
+       async def send_dungeon_question(ds_id: int):
+    with SessionLocal() as s:
+        ds = s.get(DungeonSession, ds_id)
+        if not ds or ds.status != "active":
+            return
+        
+        key = f"{ds_id}_{ds.current_phase}_{ds.current_question}"
+        if key in sent_questions:
+            return
+        sent_questions.add(key)
+        
+        theme = DUNGEONS[ds.theme_key]
+        phase = theme["phases"][ds.current_phase - 1]
+        
+        if ds.current_question == 0:
+            intro = f"{phase['name']}\n\n{phase['intro']}"
             for tg in (ds.player1_tg_id, ds.player2_tg_id):
-                try:
-                    await bot.send_message(tg, q["text"], reply_markup=kb_question(q["options"]))
-                except Exception as e:
-                    logging.error(f"Ошибка отправки вопроса: {e}")
-    except Exception as e:
-        logging.error(f"КРИТИЧЕСКАЯ ОШИБКА в send_dungeon_question: {e}", exc_info=True)
+                try: 
+                    await bot.send_message(tg, intro)
+                except Exception: 
+                    pass
+        
+        q_list = phase["questions"]
+        if ds.current_question >= len(q_list):
+            await advance_phase(ds_id)
+            return
+            
+        q = q_list[ds.current_question]
+        ds.player1_answer = None
+        ds.player2_answer = None
+        ds.player1_ready = False
+        ds.player2_ready = False
+        ds.last_activity = datetime.datetime.utcnow()
+        s.commit()
+        
+        for tg in (ds.player1_tg_id, ds.player2_tg_id):
+            try:
+                await bot.send_message(tg, q["text"], reply_markup=kb_question(q["options"]))
+            except Exception as e:
+     
 
 async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
     async with match_lock:
