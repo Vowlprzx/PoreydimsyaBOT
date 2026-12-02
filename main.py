@@ -148,8 +148,7 @@ logging.basicConfig(level=logging.INFO)
 
 # ========== БОТ ==========
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
-from aiogram.fsm.storage.sqlite import SQLiteStorage
-dp = Dispatcher(storage=SQLiteStorage("bot_fsm.db"))
+dp = Dispatcher()
 
 # ========== ПОДЗЕМЕЛЬЯ ==========
 DUNGEONS = {}
