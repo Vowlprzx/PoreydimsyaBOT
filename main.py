@@ -4339,6 +4339,16 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
             if not u_check or u_check.status != "searching":
                 return
 
+            # ЗАЩИТА ОТ ДУБЛЕЙ: проверяем, нет ли уже активного данжа между ними
+            existing_ds = s.query(DungeonSession).filter(
+                DungeonSession.status == "active",
+                ((DungeonSession.player1_tg_id == u.tg_id) & (DungeonSession.player2_tg_id == partner.tg_id)) |
+                ((DungeonSession.player1_tg_id == partner.tg_id) & (DungeonSession.player2_tg_id == u.tg_id))
+            ).first()
+            
+            if existing_ds:
+                return # Если данж уже есть, просто выходим
+
             theme_key = random.choice(list(DUNGEONS.keys()))
             ds = DungeonSession(
                 player1_tg_id=u.tg_id,
@@ -4375,11 +4385,37 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
                 f"Начинаем рейд…"
             )
 
+            p_clean = p_check.class_name.split(" ", 1)[-1]
+            p_gender = p_check.gender if p_check.gender else "male"
+            p_img_key = f"{p_clean}_{p_gender}"
+            
+            u_clean = u_check.class_name.split(" ", 1)[-1]
+            u_gender = u_check.gender if u_check.gender else "male"
+            u_img_key = f"{u_clean}_{u_gender}"
+
+            logging.info(f"Поиск арта: для меня '{p_img_key}', для напарника '{u_img_key}'")
+
         try:
             await update_search_msg(chat_id, msg_id, card_text, None)
+        except Exception: pass
+        
+        try:
+            if u_img_key in CLASS_IMAGES:
+                await bot.send_photo(partner.tg_id, photo=CLASS_IMAGES[u_img_key], caption=card_text_for_partner)
+            else:
+                await bot.send_message(partner.tg_id, card_text_for_partner)
+        except Exception as e:
+            logging.error(f"Ошибка отправки фото напарнику: {e}")
             await bot.send_message(partner.tg_id, card_text_for_partner)
-        except Exception:
-            pass
+        
+        try:
+            if p_img_key in CLASS_IMAGES:
+                await bot.send_photo(chat_id, photo=CLASS_IMAGES[p_img_key], caption=card_text)
+            else:
+                await bot.send_message(chat_id, card_text)
+        except Exception as e:
+            logging.error(f"Ошибка отправки фото мне: {e}")
+            await bot.send_message(chat_id, card_text)
 
         await send_dungeon_question(ds_id)
 @dp.callback_query(F.data.startswith("q_"))
