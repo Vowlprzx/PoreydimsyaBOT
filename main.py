@@ -4054,6 +4054,7 @@ async def send_dungeon_question(ds_id: int):
         ds.last_activity = datetime.datetime.utcnow()
         s.commit()
         
+        # Отправляем вопрос с рандомными кнопками (kb_question уже перемешивает)
         for tg in (ds.player1_tg_id, ds.player2_tg_id):
             try:
                 await bot.send_message(tg, q["text"], reply_markup=kb_question(q["options"]))
@@ -4062,8 +4063,6 @@ async def send_dungeon_question(ds_id: int):
 
 async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
     async with match_lock:
-                # Очищаем память перед новым рейдом
-        sent_questions.clear()
         with SessionLocal() as s:
             p_check = s.query(User).filter_by(tg_id=partner.tg_id).first()
             u_check = s.query(User).filter_by(tg_id=u.tg_id).first()
@@ -4081,6 +4080,8 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
             
             if existing_ds:
                 return
+
+            sent_questions.clear() # Очищаем память от старых вопросов
 
             theme_key = random.choice(list(DUNGEONS.keys()))
             ds = DungeonSession(
@@ -4147,7 +4148,6 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
             await bot.send_message(chat_id, card_text)
 
         await send_dungeon_question(ds_id)
-
 @dp.callback_query(F.data.startswith("q_"))
 async def cb_answer(cb: CallbackQuery):
     await cb.answer()
@@ -4243,6 +4243,23 @@ async def advance_phase(ds_id: int, s=None):
     if own: s = SessionLocal()
     try:
         ds = s.get(DungeonSession, ds_id)
+        
+        if ds.current_phase == 1:
+            u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
+            u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
+            
+            if u1 and u2:
+                flags1 = ", ".join([x for x in u1.red_flags.split("|") if x]) if u1.red_flags else "—"
+                flags2 = ", ".join([x for x in u2.red_flags.split("|") if x]) if u2.red_flags else "—"
+                
+                text1 = f"🌙 <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n👤 <b>Твой напарник:</b>\n🌟 Требование к напарнику: {u2.mayak}\n🚩 Рэд флаги: {flags2}"
+                text2 = f"🌙 <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n👤 <b>Твой напарник:</b>\n🌟 Требование к напарнику: {u1.mayak}\n🚩 Рэд флаги: {flags1}"
+                
+                try: await bot.send_message(ds.player1_tg_id, text1)
+                except Exception: pass
+                try: await bot.send_message(ds.player2_tg_id, text2)
+                except Exception: pass
+
         ds.current_phase += 1
         ds.current_question = 0
         ds.last_activity = datetime.datetime.utcnow()
@@ -4388,7 +4405,63 @@ async def do_broadcast(msg: Message, state: FSMContext):
 # ========== ВЕБ-СЕРВЕР И ЗАПУСК ==========
 async def health_check(request):
     return web.Response(text="Bot is alive!")
+@dp.message(F.text | F.photo)
+async def catch_all_messages(msg: Message, state: FSMContext):
+    with SessionLocal() as s:
+        ds = s.query(DungeonSession).filter(
+            ((DungeonSession.player1_tg_id == msg.from_user.id) | (DungeonSession.player2_tg_id == msg.from_user.id)) &
+            (DungeonSession.status == "active") &
+            (DungeonSession.msg_stage == 1)
+        ).first()
 
+        if ds:
+            text = (msg.text or "").strip()[:100]
+            if len(text) < 3 or text.isdigit():
+                await msg.answer("❌ Пожалуйста, напиши что-нибудь осмысленное (минимум 3 символа).")
+                return
+
+            is_p1 = ds.player1_tg_id == msg.from_user.id
+            if is_p1: ds.player1_msg = text
+            else: ds.player2_msg = text
+
+            ds.last_activity = datetime.datetime.utcnow()
+            s.commit()
+
+            p1_id = ds.player1_tg_id
+            p2_id = ds.player2_tg_id
+            p1_msg = ds.player1_msg
+            p2_msg = ds.player2_msg
+            ds_id = ds.id
+
+            if p1_msg and p2_msg:
+                with SessionLocal() as s2:
+                    ds2 = s2.get(DungeonSession, ds_id)
+                    if ds2:
+                        ds2.msg_stage = 2
+                        s2.commit()
+
+                try: await bot.send_message(p1_id, f"💬 Сообщение от напарника:\n\n{p2_msg}")
+                except Exception: pass
+                try: await bot.send_message(p2_id, f"💬 Сообщение от напарника:\n\n{p1_msg}")
+                except Exception: pass
+
+                await send_dungeon_question(ds_id)
+            else:
+                await msg.answer("✅ Отправлено! Ждём ответ напарника.")
+            return
+
+    current_state = await state.get_state()
+    if current_state is not None:
+        return
+
+    u = get_user(msg.from_user.id)
+    if u and u.consent_given:
+        if is_user_ready_full(u):
+            await msg.answer("🤔 Не понимаю тебя. Вот главное меню:", reply_markup=kb_main())
+        else:
+            await msg.answer("Давай сначала закончим анкету. Нажми /start")
+    else:
+        await msg.answer("Нажми /start, чтобы начать.")
 async def main():
     logging.info("Бот запускается…")
     app = web.Application()
