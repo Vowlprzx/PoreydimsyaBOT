@@ -3014,7 +3014,7 @@ def kb_question(options: list):
     for i in indices:
         rows.append([InlineKeyboardButton(text=options[i]["text"][:60], callback_data=f"q_{i}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
-    ])
+    )
     
 def kb_admin():
     return InlineKeyboardMarkup(inline_keyboard=[
