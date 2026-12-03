@@ -3006,15 +3006,14 @@ def kb_red_flags(chosen: set):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 def kb_question(options: list):
+    # Создаем список индексов и перемешиваем
+    indices = list(range(len(options)))
+    random.shuffle(indices)
+    
     rows = []
-    for i, opt in enumerate(options):
-        rows.append([InlineKeyboardButton(text=opt["text"][:60], callback_data=f"q_{i}")])
+    for i in indices:
+        rows.append([InlineKeyboardButton(text=options[i]["text"][:60], callback_data=f"q_{i}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
-
-def kb_after_dungeon():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎭 Профиль", callback_data="menu_profile")],
-        [InlineKeyboardButton(text="🏠 В меню", callback_data="menu_back")],
     ])
     
 def kb_admin():
@@ -4081,7 +4080,7 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
             if existing_ds:
                 return
 
-            sent_questions.clear() # Очищаем память от старых вопросов
+            sent_questions.clear() 
 
             theme_key = random.choice(list(DUNGEONS.keys()))
             ds = DungeonSession(
@@ -4127,8 +4126,9 @@ async def start_dungeon_with(u: User, partner: User, chat_id: int, msg_id: int):
             u_gender = u_check.gender if u_check.gender else "male"
             u_img_key = f"{u_clean}_{u_gender}"
 
+        # УДАЛЯЕМ старое сообщение "Ищем...", чтобы не было дублей
         try:
-            await update_search_msg(chat_id, msg_id, card_text, None)
+            await bot.delete_message(chat_id, msg_id)
         except Exception: pass
         
         try:
