@@ -2961,11 +2961,12 @@ def kb_main():
         [InlineKeyboardButton(text="🎭 Профиль", callback_data="menu_profile"), InlineKeyboardButton(text="🔍 Найти напарника", callback_data="menu_search")],
         [InlineKeyboardButton(text="🎁 Ежедневный вход", callback_data="menu_daily")],
         [InlineKeyboardButton(text="❓ Помощь", callback_data="menu_help")],
+    ])
+
 def kb_after_dungeon():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🎭 Профиль", callback_data="menu_profile")],
         [InlineKeyboardButton(text="🏠 В меню", callback_data="menu_back")],
-    ])
     ])
 def kb_gender():
     return InlineKeyboardMarkup(inline_keyboard=[
