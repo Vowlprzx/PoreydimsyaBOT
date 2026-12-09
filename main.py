@@ -4780,6 +4780,8 @@ async def main():
     app = web.Application()
     app.router.add_get('/', health_check)
     runner = web.AppRunner(app)
+     #Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
     await runner.setup()
     port = int(os.getenv("PORT", 3000))
     site = web.TCPSite(runner, '0.0.0.0', port)
@@ -4788,8 +4790,7 @@ async def main():
 
     asyncio.create_task(timeout_worker())
     await dp.start_polling(bot)
-    #Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+   
 
 if __name__ == "__main__":
     try:
