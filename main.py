@@ -7,7 +7,7 @@ import logging
 import random
 import datetime
 import re
-from utils import contains_link
+from link_checker import contains_link
 import os
 import difflib
 from aiogram import Bot, Dispatcher, F, types
