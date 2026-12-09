@@ -2783,8 +2783,6 @@ class Partnership(Base):
     games_count = Column(Integer, default=0)
     last_played_at = Column(DateTime, default=datetime.datetime.utcnow)
     
-#Base.metadata.drop_all(engine)
-Base.metadata.create_all(engine)
 
 # ========== УТИЛИТЫ ==========
 def calculate_level(exp):
@@ -4790,6 +4788,8 @@ async def main():
 
     asyncio.create_task(timeout_worker())
     await dp.start_polling(bot)
+    #Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
 
 if __name__ == "__main__":
     try:
