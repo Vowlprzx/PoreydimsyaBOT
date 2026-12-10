@@ -4514,38 +4514,64 @@ async def advance_phase(ds_id: int, s=None):
     if own: s = SessionLocal()
     try:
         ds = s.get(DungeonSession, ds_id)
-        
+        if not ds or ds.status != "active":
+            return
+
         # --- ПОКАЗ АНКЕТЫ ПОСЛЕ 1 ФАЗЫ ---
         if ds.current_phase == 1:
             u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
             u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
             
             if u1 and u2:
-                flags1 = ", ".join([x for x in u1.red_flags.split("|") if x]) if u1.red_flags else "—"
-                flags2 = ", ".join([x for x in u2.red_flags.split("|") if x]) if u2.red_flags else "—"
+                flags1 = ", ".join([x for x in u1.red_flags.split("|") if x]) if u1.red_flags else ""
+                flags2 = ", ".join([x for x in u2.red_flags.split("|") if x]) if u2.red_flags else ""
                 
-                text1 = f"?? <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n?? <b>Твой напарник:</b>\n?? Требование к напарнику: {u2.mayak}\n?? Рэд флаги: {flags2}"
-                text2 = f"?? <b>Ночь спускается на лагерь...</b>\n\nПока вы отдыхаете, вы лучше узнаете друг друга.\n\n?? <b>Твой напарник:</b>\n?? Требование к напарнику: {u1.mayak}\n?? Рэд флаги: {flags1}"
+                text1 = f"🎭 <b>Ночь спускается на лагерь...</b>\n\nТвой напарник:\n👤 {u2.username or 'Игрок'}\n🎓 {u2.class_name}\n🏙 {u2.city}\n🚩 {flags2}\n\nПора выдвигаться."
+                text2 = f"🎭 <b>Ночь спускается на лагерь...</b>\n\nТвой напарник:\n👤 {u1.username or 'Игрок'}\n🎓 {u1.class_name}\n🏙 {u1.city}\n🚩 {flags1}\n\nПора выдвигаться."
                 
                 try: await bot.send_message(ds.player1_tg_id, text1)
                 except Exception: pass
                 try: await bot.send_message(ds.player2_tg_id, text2)
                 except Exception: pass
-        # ------------------------------------------
 
+        # Переводим на следующую фазу
         ds.current_phase += 1
         ds.current_question = 0
         ds.last_activity = datetime.datetime.utcnow()
-        
+
+        # --- ФИНАЛ ДАНЖА (если фазы закончились) ---
         if ds.current_phase > 3:
             ds.status = "finished"
+            
+            # Начисляем полный рейд обоим игрокам
+            u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
+            u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
+            
+            if u1: 
+                u1.full_dungeons = (u1.full_dungeons or 0) + 1
+            if u2: 
+                u2.full_dungeons = (u2.full_dungeons or 0) + 1
+                
+            final_text = "🎉 <b>Поздравляем! Вы прошли подземелье и выжили!</b>\n\nРейд засчитан. Вы получили опыт. Возвращайтесь в главное меню за новыми приключениями!"
+            
+            try: await bot.send_message(ds.player1_tg_id, final_text, reply_markup=kb_main())
+            except Exception: pass
+            try: await bot.send_message(ds.player2_tg_id, final_text, reply_markup=kb_main())
+            except Exception: pass
+            
             s.commit()
-            await finish_dungeon(ds_id)
-            return
+            return # ВАЖНО: выходим, чтобы бот не искал 4-ю фазу
+
         s.commit()
+        
+        # Если фазы еще есть, отправляем первый вопрос следующей фазы
+        await send_dungeon_question(ds_id)
+
+    except Exception as e:
+        logging.error(f"Ошибка в advance_phase: {e}")
     finally:
-        if own: s.close()
-    await send_dungeon_question(ds_id)
+        if own: 
+            s.close()
 
 # ========== ОБМЕН СООБЩЕНИЯМИ ==========
 
