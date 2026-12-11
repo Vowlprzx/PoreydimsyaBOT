@@ -4529,10 +4529,18 @@ async def advance_phase(ds_id: int, s=None):
                 text1 = f"🎭 <b>Ночь спускается на лагерь...</b>\n\nТвой напарник:\n👤 {u2.username or 'Игрок'}\n🎓 {u2.class_name}\n🏙 {u2.city}\n🚩 {flags2}\n\nПора выдвигаться."
                 text2 = f"🎭 <b>Ночь спускается на лагерь...</b>\n\nТвой напарник:\n👤 {u1.username or 'Игрок'}\n🎓 {u1.class_name}\n🏙 {u1.city}\n🚩 {flags1}\n\nПора выдвигаться."
                 
-                try: await bot.send_message(ds.player1_tg_id, text1)
+                kb = InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="▶️ Дальше", callback_data=f"dung_next_{ds.id}")],
+                    [InlineKeyboardButton(text="🏃 Бросить напарника", callback_data=f"dung_drop_{ds.id}")]
+                ])
+                
+                try: await bot.send_message(ds.player1_tg_id, text1, reply_markup=kb)
                 except Exception: pass
-                try: await bot.send_message(ds.player2_tg_id, text2)
+                try: await bot.send_message(ds.player2_tg_id, text2, reply_markup=kb)
                 except Exception: pass
+                
+                # СТОП! Ждем нажатия кнопки. Выходим из функции, не переключая фазу.
+                return 
 
         # Переводим на следующую фазу
         ds.current_phase += 1
@@ -4543,14 +4551,11 @@ async def advance_phase(ds_id: int, s=None):
         if ds.current_phase > 3:
             ds.status = "finished"
             
-            # Начисляем полный рейд обоим игрокам
             u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
             u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
             
-            if u1: 
-                u1.full_dungeons = (u1.full_dungeons or 0) + 1
-            if u2: 
-                u2.full_dungeons = (u2.full_dungeons or 0) + 1
+            if u1: u1.full_dungeons = (u1.full_dungeons or 0) + 1
+            if u2: u2.full_dungeons = (u2.full_dungeons or 0) + 1
                 
             final_text = "🎉 <b>Поздравляем! Вы прошли подземелье и выжили!</b>\n\nРейд засчитан. Вы получили опыт. Возвращайтесь в главное меню за новыми приключениями!"
             
@@ -4560,11 +4565,9 @@ async def advance_phase(ds_id: int, s=None):
             except Exception: pass
             
             s.commit()
-            return # ВАЖНО: выходим, чтобы бот не искал 4-ю фазу
+            return 
 
         s.commit()
-        
-        # Если фазы еще есть, отправляем первый вопрос следующей фазы
         await send_dungeon_question(ds_id)
 
     except Exception as e:
@@ -4572,7 +4575,6 @@ async def advance_phase(ds_id: int, s=None):
     finally:
         if own: 
             s.close()
-
 # ========== ОБМЕН СООБЩЕНИЯМИ ==========
 
 
@@ -4678,34 +4680,43 @@ async def cmd_admin(msg: Message):
          
     await msg.answer("?? <b>Добро пожаловать в админ-панель!</b>\nВыбери действие:", reply_markup=kb_admin())
 
-@dp.callback_query(F.data == "admin_stats")
-async def cb_admin_stats(cb: CallbackQuery):
-    if cb.from_user.id != ADMIN_ID: return
+@dp.callback_query(F.data.startswith("dung_next_"))
+async def cb_dung_next(cb: CallbackQuery):
+    ds_id = int(cb.data.split("_")[-1])
+    await cb.answer()
+    await cb.message.edit_reply_markup(reply_markup=None) 
     
     with SessionLocal() as s:
-        total_users = s.query(User).count()
-        active_users = s.query(User).filter(User.status != "idle").count()
-        total_dungeons = s.query(DungeonSession).count()
-        finished_dungeons = s.query(DungeonSession).filter(DungeonSession.status == "finished").count()
-        
-        top_cities = s.query(User.city, func.count(User.id)).group_by(User.city).order_by(func.count(User.id).desc()).limit(3).all()
-        cities_text = "\n".join([f"  • {city}: {count}" for city, count in top_cities if city])
+        ds = s.get(DungeonSession, ds_id)
+        if ds and ds.status == "active" and ds.current_phase == 1:
+            ds.current_phase += 1
+            ds.current_question = 0
+            s.commit()
+            
+            try: await bot.send_message(ds.player1_tg_id, "Вы спускаетесь глубже...")
+            except: pass
+            try: await bot.send_message(ds.player2_tg_id, "Вы спускаетесь глубже...")
+            except: pass
+            
+            await send_dungeon_question(ds_id)
 
-    text = (
-        f"?? <b>Статистика бота</b>\n\n"
-        f"?? Всего пользователей: {total_users}\n"
-        f"?? Сейчас в игре: {active_users}\n\n"
-        f"?? Всего сессий: {total_dungeons}\n"
-        f"? Завершено рейдов: {finished_dungeons}\n\n"
-        f"?? <b>Топ-3 города:</b>\n{cities_text}"
-    )
-    await cb.message.edit_text(text, reply_markup=kb_admin())
-
-@dp.callback_query(F.data == "admin_broadcast")
-async def cb_admin_broadcast(cb: CallbackQuery, state: FSMContext):
-    if cb.from_user.id != ADMIN_ID: return
-    await cb.message.edit_text("?? Отправь мне текст, который нужно разослать ВСЕМ пользователям.\n\nДля отмены напиши /cancel")
-    await state.set_state(AdminState.broadcast)
+@dp.callback_query(F.data.startswith("dung_drop_"))
+async def cb_dung_drop(cb: CallbackQuery):
+    ds_id = int(cb.data.split("_")[-1])
+    await cb.answer("Вы бросили напарника", show_alert=True)
+    await cb.message.edit_reply_markup(reply_markup=None)
+    
+    with SessionLocal() as s:
+        ds = s.get(DungeonSession, ds_id)
+        if ds and ds.status == "active":
+            ds.status = "finished"
+            s.commit()
+            
+            drop_text = "🏃 Вы бросили напарника и сбежали из подземелья. Рейд не засчитан."
+            try: await bot.send_message(ds.player1_tg_id, drop_text, reply_markup=kb_main())
+            except: pass
+            try: await bot.send_message(ds.player2_tg_id, drop_text, reply_markup=kb_main())
+            except: pass
 
 @dp.message(AdminState.broadcast)
 async def do_broadcast(msg: Message, state: FSMContext):

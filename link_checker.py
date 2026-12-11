@@ -5,19 +5,21 @@ def contains_link(message: Message) -> bool:
     if message is None:
         return False
 
-    # Проверка сущностей (скрытые ссылки, упоминания)
-    entities = list(message.entities or []) + list(message.caption_entities or [])
-    for entity in entities:
-        if entity.type in ("url", "text_link", "mention"):
-            return True
+    # Проверка скрытых ссылок и упоминаний через entities
+    if message.entities:
+        for entity in message.entities:
+            if entity.type in ("url", "text_link", "mention"):
+                return True
+                
+    if message.caption_entities:
+        for entity in message.caption_entities:
+            if entity.type in ("url", "text_link", "mention"):
+                return True
 
-    # Берем текст или подпись к фото, чтобы не было ошибки NoneType
-    text = message.text or message.caption or ""
+    # Проверка простого текста на наличие ссылок
+    text = (message.text or message.caption or "").lower()
     
-    # Улучшенная регулярка (ловит http, www, t.me, @юзернеймы и домены)
-    pattern = r"(https?://|www\.|t\.me/|telegram\.me/|@[a-zA-Z0-9_]{4,}|\b[a-zA-Z0-9][a-zA-Z0-9-]*\.(ru|com|net|org|io|me|tv|info|xyz|site|online|app|dev|su)\b)"
-    
-    if re.search(pattern, text, re.IGNORECASE):
+    if "http" in text or "www." in text or ".com" in text or ".ru" in text or "t.me/" in text or "@" in text:
         return True
 
     return False
