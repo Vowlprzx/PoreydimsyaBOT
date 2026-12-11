@@ -4710,40 +4710,31 @@ async def cb_dung_drop(cb: CallbackQuery):
         ds = s.get(DungeonSession, ds_id)
         if ds and ds.status == "active":
             ds.status = "finished"
+            
+            # 1. ОТВЯЗЫВАЕМ НАПАРНИКОВ ДРУГ ОТ ДРУГА (чтобы можно было искать новых)
+            u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
+            u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
+            if u1: u1.partner_tg_id = None
+            if u2: u2.partner_tg_id = None
+            
             s.commit()
             
-            drop_text = "🏃 Вы бросили напарника и сбежали из подземелья. Рейд не засчитан."
-            try: await bot.send_message(ds.player1_tg_id, drop_text, reply_markup=kb_main())
-            except: pass
-            try: await bot.send_message(ds.player2_tg_id, drop_text, reply_markup=kb_main())
-            except: pass
-
-@dp.message(AdminState.broadcast)
-async def do_broadcast(msg: Message, state: FSMContext):
-    if msg.from_user.id != ADMIN_ID: return
-    if msg.text == "/cancel":
-        await state.clear()
-        await msg.answer("Рассылка отменена.", reply_markup=kb_main())
-        return
-        
-    text_to_send = msg.text
-    with SessionLocal() as s:
-        users = s.query(User).all()
-        user_ids = [u.tg_id for u in users]
-        
-    await msg.answer(f"?? Начинаю рассылку для {len(user_ids)} пользователей...")
-    
-    success = 0
-    for uid in user_ids:
-        try:
-            await bot.send_message(uid, text_to_send)
-            success += 1
-            await asyncio.sleep(0.05) # Защита от бана за спам
-        except Exception:
-            pass
+            p1_id = ds.player1_tg_id
+            p2_id = ds.player2_tg_id
             
-    await state.clear()
-    await msg.answer(f"? Рассылка завершена! Успешно доставлено: {success} из {len(user_ids)}.")
+            # 2. РАЗНЫЙ ТЕКСТ ДЛЯ ТОГО, КТО БРОСИЛ, И ДЛЯ ТОГО, КОГО БРОСИЛИ
+            is_p1 = (cb.from_user.id == p1_id)
+            
+            dropper_text = "🏃 Вы бросили напарника и сбежали из подземелья. Рейд не засчитан."
+            victim_text = "😱 Ваш напарник сбежал! Вам пришлось в одиночку выбираться из подземелья. Рейд не засчитан."
+            
+            dropper_id = cb.from_user.id
+            victim_id = p2_id if is_p1 else p1_id
+            
+            try: await bot.send_message(dropper_id, dropper_text, reply_markup=kb_main())
+            except Exception: pass
+            try: await bot.send_message(victim_id, victim_text, reply_markup=kb_main())
+            except Exception: pass
 
 # ========== ЛОВУШКА ДЛЯ ЛЮБЫХ СООБЩЕНИЙ ==========
 @dp.message(F.text | F.photo)
