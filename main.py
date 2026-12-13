@@ -4102,11 +4102,11 @@ async def cb_search(cb: CallbackQuery, state: FSMContext):
         return
 
     if not is_user_ready_full(u):
-        try:
+                try:
             await cb.message.delete()
         except Exception:
             pass
-        await cb.message.answer("? Сначала заполни анкету (/start).", reply_markup=kb_main())
+        await cb.message.answer("🎭 Сначала заполни анкету (/start).", reply_markup=kb_main())
         return
 
     u.status = "searching"
@@ -4719,11 +4719,14 @@ async def cb_dung_drop(cb: CallbackQuery, state: FSMContext):
                 DungeonSession.status == "active"
             ).update({"status": "finished"}, synchronize_session=False)
 
-            # 2. ОЧИЩАЕМ НАПАРНИКОВ У ОБОИХ
-            s.query(User).filter(User.tg_id.in_([p1_id, p2_id])).update({"partner_tg_id": None}, synchronize_session=False)
+                                   # 2. ОЧИЩАЕМ НАПАРНИКОВ И СТАТУС У ОБОИХ
+            for uid in [p1_id, p2_id]:
+                u = s.query(User).filter_by(tg_id=uid).first()
+                if u:
+                    u.partner_tg_id = None
+                    u.status = "active"  # <--- СБРАСЫВАЕМ СТАТУС "dungeon" НА "active"
             
             s.commit()
-            
             # 3. РАЗНЫЙ ТЕКСТ
             is_p1 = (cb.from_user.id == p1_id)
             
