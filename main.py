@@ -4090,7 +4090,7 @@ async def cb_search(cb: CallbackQuery, state: FSMContext):
     u = get_user(cb.from_user.id)
     
     if not u:
-        await cb.message.answer("? Сначала заполни анкету (/start).")
+        await cb.message.answer("✨ Сначала заполни анкету (/start).")
         return
         
     if u.status == "searching":
@@ -4100,26 +4100,25 @@ async def cb_search(cb: CallbackQuery, state: FSMContext):
     if u.status == "dungeon":
         await cb.answer("Ты сейчас в рейде!", show_alert=True)
         return
-
+        
     if not is_user_ready_full(u):
-          try:
+        try:
             await cb.message.delete()
         except Exception:
             pass
-            
-        await cb.message.answer("🎭 Сначала заполни анкету (/start).", reply_markup=kb_main())
+        await cb.message.answer("✨ Сначала заполни анкету (/start).", reply_markup=kb_main())
         return
-
+        
     u.status = "searching"
     save_user(u)
-
+    
     try:
         await cb.message.delete()
     except Exception:
         pass
-
+        
     msg = await cb.message.answer(
-        "?? <b>Ищем напарника...</b>\n\nСтрогий поиск (город, возраст, интересы). Ждём 10 секунд...",
+        "✨ <b>Ищем напарника...</b>\n\nСтрогий поиск (город, возраст, интересы). Ждём 10 секунд...",
         reply_markup=kb_cancel_search()
     )
     
