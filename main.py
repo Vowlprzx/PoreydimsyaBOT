@@ -4102,10 +4102,11 @@ async def cb_search(cb: CallbackQuery, state: FSMContext):
         return
 
     if not is_user_ready_full(u):
-                try:
+          try:
             await cb.message.delete()
         except Exception:
             pass
+            
         await cb.message.answer("🎭 Сначала заполни анкету (/start).", reply_markup=kb_main())
         return
 
