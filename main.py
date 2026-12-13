@@ -4701,7 +4701,7 @@ async def cb_dung_next(cb: CallbackQuery):
             await send_dungeon_question(ds_id)
 
 @dp.callback_query(F.data.startswith("dung_drop_"))
-async def cb_dung_drop(cb: CallbackQuery):
+async def cb_dung_drop(cb: CallbackQuery, state: FSMContext):
     ds_id = int(cb.data.split("_")[-1])
     await cb.answer("Вы бросили напарника", show_alert=True)
     await cb.message.edit_reply_markup(reply_markup=None)
@@ -4709,20 +4709,22 @@ async def cb_dung_drop(cb: CallbackQuery):
     with SessionLocal() as s:
         ds = s.get(DungeonSession, ds_id)
         if ds and ds.status == "active":
-            ds.status = "finished"
-            
-            # 1. ОТВЯЗЫВАЕМ НАПАРНИКОВ ДРУГ ОТ ДРУГА (чтобы можно было искать новых)
-            u1 = s.query(User).filter_by(tg_id=ds.player1_tg_id).first()
-            u2 = s.query(User).filter_by(tg_id=ds.player2_tg_id).first()
-            if u1: u1.partner_tg_id = None
-            if u2: u2.partner_tg_id = None
-            
-            s.commit()
-            
             p1_id = ds.player1_tg_id
             p2_id = ds.player2_tg_id
             
-            # 2. РАЗНЫЙ ТЕКСТ ДЛЯ ТОГО, КТО БРОСИЛ, И ДЛЯ ТОГО, КОГО БРОСИЛИ
+            # 1. ЗАКРЫВАЕМ ВООБЩЕ ВСЕ АКТИВНЫЕ РЕЙДЫ ЭТИХ ДВУХ ИГРОКОВ (чтобы ничего не висело)
+            s.query(DungeonSession).filter(
+                ((DungeonSession.player1_tg_id == p1_id) | (DungeonSession.player2_tg_id == p1_id) |
+                 (DungeonSession.player1_tg_id == p2_id) | (DungeonSession.player2_tg_id == p2_id)),
+                DungeonSession.status == "active"
+            ).update({"status": "finished"}, synchronize_session=False)
+
+            # 2. ОЧИЩАЕМ НАПАРНИКОВ У ОБОИХ
+            s.query(User).filter(User.tg_id.in_([p1_id, p2_id])).update({"partner_tg_id": None}, synchronize_session=False)
+            
+            s.commit()
+            
+            # 3. РАЗНЫЙ ТЕКСТ
             is_p1 = (cb.from_user.id == p1_id)
             
             dropper_text = "🏃 Вы бросили напарника и сбежали из подземелья. Рейд не засчитан."
@@ -4735,6 +4737,9 @@ async def cb_dung_drop(cb: CallbackQuery):
             except Exception: pass
             try: await bot.send_message(victim_id, victim_text, reply_markup=kb_main())
             except Exception: pass
+            
+    # Очищаем состояние у того, кто нажал (чтобы он не завис в состоянии "в данже")
+    await state.clear()
 
 # ========== ЛОВУШКА ДЛЯ ЛЮБЫХ СООБЩЕНИЙ ==========
 @dp.message(F.text | F.photo)
