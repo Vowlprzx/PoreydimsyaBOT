@@ -171,7 +171,14 @@ sent_questions = set()
 match_lock = asyncio.Lock()
 answer_lock = asyncio.Lock()
 
+# ========== БАЗА ДАННЫХ ==========
+if DATABASE_URL.startswith("postgresql"):
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args={"sslmode": "require"})
+else:
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
+Base = declarative_base()
+SessionLocal = sessionmaker(bind=engine)
 
 # ========== МОДЕЛИ ==========
 class User(Base):
