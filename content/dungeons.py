@@ -2435,12 +2435,3 @@ DUNGEONS["volcano"] = {
         "2": {"target_question": 7, "add_text": "Элементал говорит: «Ты выбрал путь в обход. Хитро. И одиноко»."},
     }
 }
-
-# ========== БАЗА ДАННЫХ ==========
-if DATABASE_URL.startswith("postgresql"):
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args={"sslmode": "require"})
-else:
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-
-Base = declarative_base()
-SessionLocal = sessionmaker(bind=engine)
