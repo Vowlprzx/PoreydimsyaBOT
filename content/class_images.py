@@ -90,3 +90,11 @@ CLASS_IMAGES = {
     "Инквизитор_female": "AgACAgIAAxkBAAIFAAFrAp6r34OPRmNJixYQ5d5ooeWw8gACbBtrGy0zGEgu8LMT1PYrpgEAAwIAA3kAAz0E",
     "Инквизитор_male": "AgACAgIAAxkBAAIFAmsCnsyqaepFlFeA6dp7T5EDR5ZHAAJtG2sbLTMYSKebc9TgVik-AQADAgADeQADPQQ"
 }
+import os as _os
+try:
+    from content.class_images_dev import CLASS_IMAGES_DEV
+except Exception:
+    CLASS_IMAGES_DEV = None
+
+if _os.getenv("DATABASE_URL", "sqlite:///database.db").startswith("sqlite") and CLASS_IMAGES_DEV:
+    CLASS_IMAGES = CLASS_IMAGES_DEV
