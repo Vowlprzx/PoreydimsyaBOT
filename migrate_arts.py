@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import os
 import json
 import time
 import uuid
@@ -7,13 +8,16 @@ import urllib.parse
 import urllib.error
 import sys
 
-PROJECT_DIR = r"C:\DEV\PoreydimsyaBOT-dev"
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PROJECT_DIR)
 
-import os
-MAIN_TOKEN = os.getenv("MAIN_BOT_TOKEN") # имя переменной для основного бота
-TEST_TOKEN = os.getenv("TEST_BOT_TOKEN") # имя переменной для тестового бота
+MAIN_TOKEN = os.getenv("MAIN_BOT_TOKEN")
+TEST_TOKEN = os.getenv("TEST_BOT_TOKEN")
 ADMIN_CHAT_ID = 8923218710
+
+if not MAIN_TOKEN or not TEST_TOKEN:
+    print("ОШИБКА: нет переменных MAIN_BOT_TOKEN или TEST_BOT_TOKEN в окружении")
+    sys.exit(1)
 
 from content.class_images import CLASS_IMAGES
 
@@ -26,7 +30,7 @@ def tg_api(token, method, params=None, files=None):
             for k, v in params.items():
                 parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8"))
         for field, (filename, data_bytes) in files.items():
-            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\nContent-Type: image/jpeg\r\n\r\n'.encode("utf-8"))
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode("utf-8"))
             parts.append(data_bytes)
             parts.append(b"\r\n")
         parts.append(f"--{boundary}--\r\n".encode("utf-8"))
@@ -76,13 +80,22 @@ def main():
         print("ok")
         time.sleep(0.2)
 
-    out_path = PROJECT_DIR + r"\content\class_images_dev.py"
+    out_path = os.path.join(PROJECT_DIR, "content", "class_images_dev.py")
+    content_lines = ["# -*- coding: utf-8 -*-", "CLASS_IMAGES_DEV = {"]
+    for k, v in dev_dict.items():
+        content_lines.append(f"    {json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)},")
+    content_lines.append("}")
+    content = "\n".join(content_lines) + "\n"
+
     with open(out_path, "w", encoding="utf-8") as f:
-        f.write("# -*- coding: utf-8 -*-\n")
-        f.write("CLASS_IMAGES_DEV = {\n")
-        for k, v in dev_dict.items():
-            f.write(f"    {json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)},\n")
-        f.write("}\n")
+        f.write(content)
+
+    # Отправляем файл в админ-чат, чтобы забрать его из Telegram Web
+    try:
+        tg_api(TEST_TOKEN, "sendDocument", {"chat_id": ADMIN_CHAT_ID}, files={"document": ("class_images_dev.py", content.encode("utf-8"))})
+    except Exception as e:
+        print("Не удалось отправить файл в Telegram:", e)
+
     print(f"Готово! Сохранено {len(dev_dict)} из {total} в {out_path}")
 
 if __name__ == "__main__":
