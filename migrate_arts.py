@@ -7,8 +7,8 @@ import urllib.parse
 import urllib.error
 
 # ВСТАВЬ ТОКЕНЫ СЮДА (НЕ КОММЕНТИРУЙ И НЕ ОТПРАВЛЯЙ ИХ В ЧАТ)
-MAIN_TOKEN = "8925603212:AAHQZl4arszf3SdUVWnEsJrm0lMG9JULMJ4"
-TEST_TOKEN = "9030068042:AAGnX6SrPUGYQQtQFVZfRBosj8ytCJ6ari4"
+MAIN_TOKEN = ""
+TEST_TOKEN = ""
 ADMIN_CHAT_ID = 8923218710
 
 from content.class_images import CLASS_IMAGES
