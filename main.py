@@ -49,6 +49,7 @@ from services.users import (
     get_user, save_user, get_user_tags, get_red_flags,
     set_red_flags, is_user_ready_full, render_profile,
 )
+from core import bot, dp, sent_questions, match_lock, answer_lock
 
 load_dotenv()
 
@@ -59,13 +60,7 @@ logging.basicConfig(level=logging.INFO)
 if not BOT_TOKEN:
     print("❌ Ошибка: BOT_TOKEN не найден!")
     exit()
-# ========== БОТ ==========
-bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
-dp = Dispatcher()
-sent_questions = set() 
 
-match_lock = asyncio.Lock()
-answer_lock = asyncio.Lock()
 
 # ========== УТИЛИТЫ ==========
 
