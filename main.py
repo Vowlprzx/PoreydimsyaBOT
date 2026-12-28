@@ -2049,7 +2049,7 @@ async def main():
     await runner.setup()
     site = web.TCPSite(runner, '0.0.0.0', PORT)
     await site.start()
-    logging.info(f"Web server started on port {port}")
+    logging.info(f"Web server started on port {PORT}")
 
     asyncio.create_task(timeout_worker())
     await dp.start_polling(bot)
