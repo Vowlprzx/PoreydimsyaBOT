@@ -1962,7 +1962,7 @@ async def main():
     app = web.Application()
     app.router.add_get('/', health_check)
     runner = web.AppRunner(app)
-    create_all
+    init_db()
     await runner.setup()
     site = web.TCPSite(runner, '0.0.0.0', PORT)
     await site.start()
