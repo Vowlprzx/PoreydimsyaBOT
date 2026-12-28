@@ -28,27 +28,21 @@ from content.class_images import CLASS_IMAGES
 from content.dungeons import DUNGEONS
 from content.quiz import ALL_BASE_CLASSES, HYBRIDS, QUIZ, get_hybrid_class
 from content.cities import TRANSLIT_MAP, CITY_ALIASES, clean_city, standardize_city
+from config import (
+    BOT_TOKEN, DATABASE_URL, BOT_NAME, POLICY_URL,
+    SUPPORT_EMAIL, TURN_TIMEOUT_SECONDS,
+    MAX_PREMIUM_USERS_FIRST_1000, ADMIN_ID, PORT
+)
 
 load_dotenv()
 
 
-# ========== НАСТРОЙКИ ==========
-BOT_TOKEN = os.getenv("BOT_TOKEN")
-if not BOT_TOKEN:
-    print("? Ошибка: BOT_TOKEN не найден!")
-    exit()
-
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///database.db")
-
-BOT_NAME = "Порейдимся"
-POLICY_URL = "https://telegra.ph/Telegram-bota-Rejd-Serdec-10-05"
-SUPPORT_EMAIL = "igor_borysov@mail.ru"
-
-TURN_TIMEOUT_SECONDS = 300
-MAX_PREMIUM_USERS_FIRST_1000 = 1000
 
 logging.basicConfig(level=logging.INFO)
 
+if not BOT_TOKEN:
+    print("❌ Ошибка: BOT_TOKEN не найден!")
+    exit()
 # ========== БОТ ==========
 bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
 dp = Dispatcher()
@@ -1906,8 +1900,6 @@ async def timeout_worker():
         except Exception as e:
             logging.error(f"timeout_worker: {e}")
             
-# ========== АДМИН-ПАНЕЛЬ ==========
-ADMIN_ID = 8923218710  
 
 @dp.message(Command("admin"))
 async def cmd_admin(msg: Message):
@@ -2055,10 +2047,9 @@ async def main():
      #Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     await runner.setup()
-    port = int(os.getenv("PORT", 3000))
-    site = web.TCPSite(runner, '0.0.0.0', port)
+    site = web.TCPSite(runner, '0.0.0.0', PORT)
     await site.start()
-    logging.info(f"Web server started on port {port}")
+    logging.info(f"Web server started on port {PORT}")
 
     asyncio.create_task(timeout_worker())
     await dp.start_polling(bot)
