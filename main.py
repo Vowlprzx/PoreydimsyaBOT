@@ -45,6 +45,10 @@ from utils.keyboards import (
     kb_cancel_search, kb_profile, kb_edit, kb_tags,
     kb_red_flags, kb_question, kb_admin,
 )
+from services.users import (
+    get_user, save_user, get_user_tags, get_red_flags,
+    set_red_flags, is_user_ready_full, render_profile,
+)
 
 load_dotenv()
 
@@ -166,55 +170,6 @@ class Exchange(StatesGroup):
 class AdminState(StatesGroup): 
     broadcast = State()
 
-    # ========== ХЕЛПЕРЫ БД ==========
-def get_user(tg_id: int):
-    with SessionLocal() as s:
-        return s.query(User).filter_by(tg_id=tg_id).first()
-
-def save_user(u: User):
-    with SessionLocal() as s:
-        s.merge(u)
-        s.commit()
-
-def get_user_tags(tg_id: int):
-    with SessionLocal() as s:
-        return s.query(UserTag).filter_by(user_id=tg_id).all()
-
-def get_red_flags(u: User):
-    if not u.red_flags:
-        return []
-    return [x for x in u.red_flags.split("|") if x]
-
-def set_red_flags(u: User, items):
-    u.red_flags = "|".join(items)
-    save_user(u)
-
-def is_user_ready_full(u: User) -> bool:
-    # Проверяем, что класс не дефолтный "Странник"
-    return bool(u and u.class_name and u.class_name != "?? Странник" and u.age and u.city and u.mayak)
-
-def render_profile(u: User) -> str:
-    lvl = calculate_level(u.experience)
-    cur, need = progress_to_next_level(u.experience)
-    bar = progress_bar(cur, need, 10)
-    tags = get_user_tags(u.tg_id)
-    tags_str = ", ".join(t.tag for t in tags[:8]) if tags else "—"
-    flags = get_red_flags(u)
-    flags_str = ", ".join(flags) if flags else "—"
-    pioneer = " ?? Первопроходец" if u.is_pioneer else ""
-    streak = u.daily_streak or 0
-    return (
-        f"?? <b>{u.username}</b>{pioneer}\n"
-        f"<b>{u.class_name}</b> · Уровень {lvl}\n"
-        f"{bar} {cur}/{need}\n\n"
-        f"?? Город: {u.city or '—'}\n"
-        f"?? Возраст: {u.age or '—'}\n"
-        f"?? Требование к напарнику: {u.mayak or '—'}\n"
-        f"?? Рэд флаги: {flags_str}\n"
-        f"?? Теги: {tags_str}\n\n"
-        f"?? Рейдов пройдено: {u.full_dungeons}\n"
-        f"?? Стрик: {streak} дней"
-    )
 
 # ========== СТАРТ И СОГЛАСИЕ ==========
 @dp.message(Command("start"))
@@ -768,54 +723,7 @@ async def cb_quiz(cb: CallbackQuery, state: FSMContext):
     scores[cls] = scores.get(cls, 0) + 1
     
     await send_quiz_question(cb, q_i + 1, scores, state) 
-  # ========== ХЕЛПЕРЫ БД ==========
-def get_user(tg_id: int):
-    with SessionLocal() as s:
-        return s.query(User).filter_by(tg_id=tg_id).first()
-
-def save_user(u: User):
-    with SessionLocal() as s:
-        s.merge(u)
-        s.commit()
-
-def get_user_tags(tg_id: int):
-    with SessionLocal() as s:
-        return s.query(UserTag).filter_by(user_id=tg_id).all()
-
-def get_red_flags(u: User):
-    if not u.red_flags: return []
-    return [x for x in u.red_flags.split("|") if x]
-
-def set_red_flags(u: User, items):
-    u.red_flags = "|".join(items)
-    save_user(u)
-
-def is_user_ready_full(u: User) -> bool:
-    return bool(u and u.class_name and u.class_name != "?? Странник" and u.age and u.city and u.mayak)
-
-def render_profile(u: User) -> str:
-    lvl = calculate_level(u.experience)
-    cur, need = progress_to_next_level(u.experience)
-    bar = progress_bar(cur, need, 10)
-    tags = get_user_tags(u.tg_id)
-    tags_str = ", ".join(t.tag for t in tags[:8]) if tags else "—"
-    flags = get_red_flags(u)
-    flags_str = ", ".join(flags) if flags else "—"
-    pioneer = " ?? Первопроходец" if u.is_pioneer else ""
-    streak = u.daily_streak or 0
-    return (
-        f"?? <b>{u.username}</b>{pioneer}\n"
-        f"<b>{u.class_name}</b> · Уровень {lvl}\n"
-        f"{bar} {cur}/{need}\n\n"
-        f"?? Город: {u.city or '—'}\n"
-        f"? Пол: {'Парень' if u.gender == 'male' else 'Девушка' if u.gender == 'female' else '—'}\n"
-        f"?? Возраст: {u.age or '—'}\n"
-        f"?? Требование к напарнику: {u.mayak or '—'}\n"
-        f"?? Рэд флаги: {flags_str}\n"
-        f"?? Теги: {tags_str}\n\n"
-        f"?? Рейдов пройдено: {u.full_dungeons}\n"
-        f"?? Стрик: {streak} дней"
-    )
+   
 
 # ========== СТАРТ И РЕГИСТРАЦИЯ ==========
 @dp.message(Command("start"))
@@ -824,9 +732,6 @@ async def cmd_start(msg: Message, state: FSMContext):
     u = get_user(msg.from_user.id)
     if u and u.consent_given:
         await msg.answer(f"?? С возвращением, <b>{u.username}</b>!\n\n{render_profile(u)}", reply_markup=kb_main())
-        return
-    await msg.answer("?? Привет! Это бот <b>«Порейдимся»</b> — знакомства в стиле RPG.\n\nПрежде чем начать, нужно согласие на обработку персональных данных (152-ФЗ).", reply_markup=kb_consent())
-    await state.set_state(Reg.consent)
 
 @dp.callback_query(F.data == "consent_yes", Reg.consent)
 async def cb_consent(cb: CallbackQuery, state: FSMContext):
