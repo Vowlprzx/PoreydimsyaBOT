@@ -58,7 +58,7 @@ from services.matching import (
     find_partner, update_search_msg, search_process, start_dungeon_with,
 )
 from states import Reg, Edit, Exchange, AdminState
-
+from handlers import admin  # noqa: F401 — регистрирует хендлеры админки
 load_dotenv()
 
 logging.basicConfig(level=logging.INFO)
@@ -1090,12 +1090,6 @@ async def cb_answer(cb: CallbackQuery):
                 await resolve_question(ds.id, s)
             
 
-@dp.message(Command("admin"))
-async def cmd_admin(msg: Message):
-    if msg.from_user.id != ADMIN_ID:
-        return 
-         
-    await msg.answer("?? <b>Добро пожаловать в админ-панель!</b>\nВыбери действие:", reply_markup=kb_admin())
 
 @dp.callback_query(F.data.startswith("dung_next_"))
 async def cb_dung_next(cb: CallbackQuery):
