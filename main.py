@@ -2,6 +2,7 @@
 """
 БОТ "ПОРЕЙДИМСЯ" - ЧИСТАЯ ВЕРСИЯ
 """
+
 import asyncio
 import logging
 import random
@@ -10,6 +11,9 @@ import re
 from utils.link_checker import contains_link
 import os
 import difflib
+from dotenv import load_dotenv
+load_dotenv()
+from aiogram.filters import StateFilter
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import Command
@@ -59,8 +63,8 @@ from services.matching import (
 )
 from states import Reg, Edit, Exchange, AdminState
 from handlers import admin  # noqa: F401 — регистрирует хендлеры админки
-from handlers import catch_all  # noqa: F401
-load_dotenv()
+from handlers import admin
+from handlers import catch_all
 
 logging.basicConfig(level=logging.INFO)
 
@@ -1148,6 +1152,8 @@ async def cb_dung_drop(cb: CallbackQuery, state: FSMContext):
 # ========== ВЕБ-СЕРВЕР И ЗАПУСК ==========
 async def health_check(request):
     return web.Response(text="Bot is alive!")
+
+from handlers import catch_all  # noqa: F401
 
 async def main():
     logging.info("Бот запускается…")

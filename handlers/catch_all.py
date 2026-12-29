@@ -2,6 +2,7 @@
 import datetime
 import logging
 
+from aiogram.filters import StateFilter
 from aiogram import F
 from aiogram.types import Message
 from aiogram.fsm.context import FSMContext
@@ -14,7 +15,7 @@ from services.users import get_user, is_user_ready_full
 from services.dungeon import send_dungeon_question
 
 
-@dp.message(F.text | F.photo)
+@dp.message(StateFilter(None), F.text | F.photo)
 async def catch_all_messages(msg: Message, state: FSMContext):
     # 1. ЗАПРЕТ ССЫЛОК (закрывает долг: ссылки в обмене сообщениями 2-й фазы)
     if contains_link(msg):
