@@ -1,25 +1,40 @@
+# -*- coding: utf-8 -*-
 import re
-from aiogram.types import Message
 
-def contains_link(message: Message) -> bool:
-    if message is None:
+
+_LINK_PATTERNS = (
+    r"https?://",
+    r"www\.",
+    r"t\.me/",
+    r"telegram\.me/",
+    r"@[a-zA-Z0-9_]{4,}",
+    r"\b[a-zA-Z0-9][a-zA-Z0-9-]*\.(ru|com|net|org|io|me|tv|info|xyz|site|online|app|dev|su)\b",
+)
+_LINK_REGEX = re.compile("|".join(_LINK_PATTERNS), re.IGNORECASE)
+
+
+def contains_link(message_or_text) -> bool:
+    """Принимает Message или str. Возвращает True, если есть ссылка/упоминание/домен."""
+    if message_or_text is None:
         return False
 
-    # Проверка скрытых ссылок и упоминаний через entities
-    if message.entities:
-        for entity in message.entities:
-            if entity.type in ("url", "text_link", "mention"):
-                return True
-                
-    if message.caption_entities:
-        for entity in message.caption_entities:
-            if entity.type in ("url", "text_link", "mention"):
-                return True
+    if isinstance(message_or_text, str):
+        text = message_or_text
+        entities = []
+        caption_entities = []
+    else:
+        entities = list(getattr(message_or_text, "entities", None) or [])
+        caption_entities = list(getattr(message_or_text, "caption_entities", None) or [])
+        text = (getattr(message_or_text, "text", None) or getattr(message_or_text, "caption", None) or "")
 
-    # Проверка простого текста на наличие ссылок
-    text = (message.text or message.caption or "").lower()
-    
-    if "http" in text or "www." in text or ".com" in text or ".ru" in text or "t.me/" in text or "@" in text:
+    for entity in entities + caption_entities:
+        if getattr(entity, "type", None) in ("url", "text_link", "mention"):
+            return True
+
+    if not text:
+        return False
+
+    if _LINK_REGEX.search(text):
         return True
 
     return False
