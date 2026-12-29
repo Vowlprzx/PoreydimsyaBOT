@@ -66,68 +66,13 @@ from handlers import profile
 from handlers import admin
 from handlers import registration
 from handlers.registration import send_quiz_question, send_tag_question
-
+from handlers import search
 
 logging.basicConfig(level=logging.INFO)
 
 if not BOT_TOKEN:
     print("❌ Ошибка: BOT_TOKEN не найден!")
     exit()
-
-
-# ========== ПОИСК НАПАРНИКА ==========
-@dp.callback_query(F.data == "menu_search")
-async def cb_search(cb: CallbackQuery, state: FSMContext):
-    await cb.answer()
-    u = get_user(cb.from_user.id)
-    
-    if not u:
-        await cb.message.answer("✨ Сначала заполни анкету (/start).")
-        return
-        
-    if u.status == "searching":
-        await cb.answer("Уже в поиске!", show_alert=True)
-        return
-        
-    if u.status == "dungeon":
-        await cb.answer("Ты сейчас в рейде!", show_alert=True)
-        return
-        
-    if not is_user_ready_full(u):
-        try:
-            await cb.message.delete()
-        except Exception:
-            pass
-        await cb.message.answer("✨ Сначала заполни анкету (/start).", reply_markup=kb_main())
-        return
-        
-    u.status = "searching"
-    save_user(u)
-    
-    try:
-        await cb.message.delete()
-    except Exception:
-        pass
-        
-    msg = await cb.message.answer(
-        "✨ <b>Ищем напарника...</b>\n\nСтрогий поиск (город, возраст, интересы). Ждём 10 секунд...",
-        reply_markup=kb_cancel_search()
-    )
-    
-    asyncio.create_task(search_process(u.tg_id, msg.chat.id, msg.message_id))
-
-
-
-@dp.callback_query(F.data == "menu_cancel_search")
-async def cb_cancel_search(cb: CallbackQuery):
-    await cb.answer("Поиск отменен")
-    u = get_user(cb.from_user.id)
-    if u and u.status == "searching":
-        u.status = "idle"
-        save_user(u)
-    try:
-        await cb.message.delete()
-    except: pass
 
 @dp.callback_query(F.data.startswith("q_"))
 
