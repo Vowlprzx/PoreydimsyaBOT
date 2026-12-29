@@ -59,6 +59,7 @@ from services.matching import (
 )
 from states import Reg, Edit, Exchange, AdminState
 from handlers import admin  # noqa: F401 — регистрирует хендлеры админки
+from handlers import catch_all  # noqa: F401
 load_dotenv()
 
 logging.basicConfig(level=logging.INFO)
@@ -69,18 +70,6 @@ if not BOT_TOKEN:
 
 
 # ========== УТИЛИТЫ ==========
-
-def contains_link(text):
-    if not text:
-        return False
-    patterns = [r"https?://", r"www\.", r"t\.me/", r"@\w+", r"\.(com|ru|net|org|io|me)\b"]
-    for pat in patterns:
-        if re.search(pat, text, re.IGNORECASE):
-            return True
-    return False
-    
-
-
 async def send_quiz_question(target, q_idx: int, scores: dict = None, state: FSMContext = None):
     _uid = _uid_from(target)
     if scores is None:
@@ -1155,69 +1144,7 @@ async def cb_dung_drop(cb: CallbackQuery, state: FSMContext):
     # Очищаем состояние у того, кто нажал (чтобы он не завис в состоянии "в данже")
     await state.clear()
 
-# ========== ЛОВУШКА ДЛЯ ЛЮБЫХ СООБЩЕНИЙ ==========
-@dp.message(F.text | F.photo)
-async def catch_all_messages(msg: Message, state: FSMContext):
-    # 1. ПРОВЕРЯЕМ, НЕ ИДЕТ ЛИ ОБМЕН СООБЩЕНИЯМИ
-    with SessionLocal() as s:
-        ds = s.query(DungeonSession).filter(
-            ((DungeonSession.player1_tg_id == msg.from_user.id) | (DungeonSession.player2_tg_id == msg.from_user.id)) &
-            (DungeonSession.status == "active") &
-            (DungeonSession.msg_stage == 1)
-        ).first()
 
-        if ds:
-            text = (msg.text or "").strip()[:100]
-            if len(text) < 3 or text.isdigit():
-                await msg.answer("? Пожалуйста, напиши что-нибудь осмысленное (минимум 3 символа).")
-                return
-
-            is_p1 = ds.player1_tg_id == msg.from_user.id
-            if is_p1: ds.player1_msg = text
-            else: ds.player2_msg = text
-
-            ds.last_activity = datetime.datetime.utcnow()
-            s.commit()
-
-            p1_id = ds.player1_tg_id
-            p2_id = ds.player2_tg_id
-            p1_msg = ds.player1_msg
-            p2_msg = ds.player2_msg
-            ds_id = ds.id
-
-            # Если оба написали - перекидываем в 3-ю фазу
-            if p1_msg and p2_msg:
-                with SessionLocal() as s2:
-                    ds2 = s2.get(DungeonSession, ds_id)
-                    if ds2:
-                        ds2.msg_stage = 2
-                        s2.commit()
-
-                try: await bot.send_message(p1_id, f"?? Сообщение от напарника:\n\n{p2_msg}")
-                except Exception: pass
-                try: await bot.send_message(p2_id, f"?? Сообщение от напарника:\n\n{p1_msg}")
-                except Exception: pass
-
-                await send_dungeon_question(ds_id)
-            else:
-                await msg.answer("? Отправлено! Ждём ответ напарника.")
-            return # Сообщение обработано как часть рейда
-
-    # 2. ЕСЛИ ЭТО НЕ РЕЙД, РАБОТАЕТ ЛОВУШКА
-    current_state = await state.get_state()
-    if current_state is not None:
-        return # Если человек в процессе регистрации - не мешаем
-
-    u = get_user(msg.from_user.id)
-    if u and u.consent_given:
-        if is_user_ready_full(u):
-            await msg.answer("?? Не понимаю тебя. Вот главное меню:", reply_markup=kb_main())
-        else:
-            await msg.answer("Давай сначала закончим анкету. Нажми /start")
-    else:
-        await msg.answer("Нажми /start, чтобы начать.")
-    
-    
 # ========== ВЕБ-СЕРВЕР И ЗАПУСК ==========
 async def health_check(request):
     return web.Response(text="Bot is alive!")
