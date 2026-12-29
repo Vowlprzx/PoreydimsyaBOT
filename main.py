@@ -64,7 +64,7 @@ from services.matching import (
 from states import Reg, Edit, Exchange, AdminState
 from handlers import admin  # noqa: F401 — регистрирует хендлеры админки
 from handlers import admin
-from handlers import catch_all
+
 
 logging.basicConfig(level=logging.INFO)
 
