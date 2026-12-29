@@ -57,6 +57,7 @@ from services.dungeon import (
 from services.matching import (
     find_partner, update_search_msg, search_process, start_dungeon_with,
 )
+from states import Reg, Edit, Exchange, AdminState
 
 load_dotenv()
 
@@ -148,27 +149,6 @@ async def cb_quiz(cb: CallbackQuery, state: FSMContext):
     scores[cls] = scores.get(cls, 0) + 1
     
     await send_quiz_question(cb, q_i + 1, scores, state)
-
-
-# ========== FSM ==========
-class Reg(StatesGroup):
-    consent = State()
-    nickname = State()
-    age = State()
-    gender = State()  
-    city = State()
-    mayak = State()
-    tags = State()
-    red_flags = State()
-
-class Edit(StatesGroup):
-    field = State()
-
-class Exchange(StatesGroup):
-    msg = State()
-
-class AdminState(StatesGroup): 
-    broadcast = State()
 
 
 # ========== СТАРТ И СОГЛАСИЕ ==========
